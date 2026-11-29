@@ -1,0 +1,2818 @@
+name: Build ABH Phone APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Gradle 8.10
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10'
+
+      - name: Generate ABH Phone Source Code
+        run: |
+          mkdir -p app/src/main/java/com/abh/phone
+          mkdir -p app/src/main/res/layout
+          mkdir -p app/src/main/res/values
+          mkdir -p app/src/main/res/drawable
+          mkdir -p app/src/main/res/menu
+          mkdir -p app/src/main/res/xml
+
+          cat << 'EOF' > settings.gradle.kts
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "ABHPhone"
+          include(":app")
+          EOF
+
+          cat << 'EOF' > build.gradle.kts
+          plugins {
+              id("com.android.application") version "8.6.1" apply false
+              id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+          }
+          EOF
+
+          cat << 'EOF' > gradle.properties
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          kotlin.code.style=official
+          android.nonTransitiveRClass=true
+          EOF
+
+          cat << 'EOF' > app/build.gradle.kts
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+
+          val appVersionCode = (project.findProperty("versionCode")?.toString()?.toIntOrNull()) ?: 1
+
+          android {
+              namespace = "com.abh.phone"
+              compileSdk = 35
+
+              defaultConfig {
+                  applicationId = "com.abh.phone"
+                  minSdk = 26
+                  targetSdk = 35
+                  versionCode = appVersionCode
+                  versionName = "1.0.$appVersionCode"
+              }
+
+              signingConfigs {
+                  create("release") {
+                      val ksFile = file("abh-release.jks")
+                      if (ksFile.exists()) {
+                          storeFile = ksFile
+                          storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "abhphone123"
+                          keyAlias = System.getenv("KEY_ALIAS") ?: "abhkey"
+                          keyPassword = System.getenv("KEY_PASSWORD") ?: "abhphone123"
+                      }
+                  }
+              }
+
+              buildTypes {
+                  release {
+                      isMinifyEnabled = false
+                      signingConfig = signingConfigs.getByName("release")
+                      proguardFiles(
+                          getDefaultProguardFile("proguard-android-optimize.txt"),
+                          "proguard-rules.pro"
+                      )
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          }
+
+          dependencies {
+              implementation("androidx.core:core-ktx:1.13.1")
+              implementation("androidx.appcompat:appcompat:1.7.0")
+              implementation("com.google.android.material:material:1.12.0")
+              implementation("androidx.constraintlayout:constraintlayout:2.1.4")
+              implementation("androidx.recyclerview:recyclerview:1.3.2")
+          }
+          EOF
+
+          cat << 'EOF' > app/proguard-rules.pro
+          # Keep default rules
+          EOF
+
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.READ_CALL_LOG" />
+              <uses-permission android:name="android.permission.WRITE_CALL_LOG" />
+              <uses-permission android:name="android.permission.READ_CONTACTS" />
+              <uses-permission android:name="android.permission.CALL_PHONE" />
+              <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+              <uses-permission android:name="android.permission.RECORD_AUDIO" />
+              <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission android:name="android.permission.WAKE_LOCK" />
+              <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+
+              <queries>
+                  <package android:name="com.whatsapp" />
+                  <package android:name="com.whatsapp.w4b" />
+                  <intent>
+                      <action android:name="android.intent.action.SENDTO" />
+                      <data android:scheme="smsto" />
+                  </intent>
+                  <intent>
+                      <action android:name="android.intent.action.VIEW" />
+                      <data android:scheme="https" />
+                  </intent>
+              </queries>
+
+              <application
+                  android:allowBackup="true"
+                  android:icon="@drawable/ic_phone"
+                  android:label="@string/app_name"
+                  android:roundIcon="@drawable/ic_phone"
+                  android:supportsRtl="true"
+                  android:theme="@style/Theme.ABHPhone"
+                  android:usesCleartextTraffic="true">
+
+                  <provider
+                      android:name="androidx.core.content.FileProvider"
+                      android:authorities="com.abh.phone.fileprovider"
+                      android:exported="false"
+                      android:grantUriPermissions="true">
+                      <meta-data
+                          android:name="android.support.FILE_PROVIDER_PATHS"
+                          android:resource="@xml/file_paths" />
+                  </provider>
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:launchMode="singleTask">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                      <intent-filter>
+                          <action android:name="android.intent.action.DIAL" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                      </intent-filter>
+                      <intent-filter>
+                          <action android:name="android.intent.action.DIAL" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <data android:scheme="tel" />
+                      </intent-filter>
+                      <intent-filter>
+                          <action android:name="android.intent.action.VIEW" />
+                          <action android:name="android.intent.action.DIAL" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <category android:name="android.intent.category.BROWSABLE" />
+                          <data android:scheme="tel" />
+                      </intent-filter>
+                      <intent-filter>
+                          <action android:name="android.intent.action.CALL_BUTTON" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                      </intent-filter>
+                  </activity>
+
+                  <activity
+                      android:name=".InCallActivity"
+                      android:exported="false"
+                      android:launchMode="singleTop"
+                      android:showWhenLocked="true"
+                      android:turnScreenOn="true" />
+
+                  <service
+                      android:name=".AbhInCallService"
+                      android:exported="true"
+                      android:permission="android.permission.BIND_INCALL_SERVICE">
+                      <meta-data
+                          android:name="android.telecom.IN_CALL_SERVICE_UI"
+                          android:value="true" />
+                      <meta-data
+                          android:name="android.telecom.IN_CALL_SERVICE_RINGING"
+                          android:value="true" />
+                      <intent-filter>
+                          <action android:name="android.telecom.InCallService" />
+                      </intent-filter>
+                  </service>
+
+                  <service
+                      android:name=".AbhCallScreeningService"
+                      android:exported="true"
+                      android:permission="android.permission.BIND_SCREENING_SERVICE">
+                      <intent-filter>
+                          <action android:name="android.telecom.CallScreeningService" />
+                      </intent-filter>
+                  </service>
+
+              </application>
+          </manifest>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/xml/file_paths.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <paths>
+              <external-files-path name="recordings" path="Recordings/" />
+          </paths>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/values/strings.xml
+          <resources>
+              <string name="app_name">ABH Phone</string>
+          </resources>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/values/colors.xml
+          <resources>
+              <color name="abh_primary">#1565C0</color>
+              <color name="abh_primary_dark">#0D47A1</color>
+              <color name="abh_accent">#00C853</color>
+              <color name="abh_green">#2E7D32</color>
+              <color name="abh_red">#C62828</color>
+              <color name="abh_bg">#F5F7FA</color>
+              <color name="abh_card">#FFFFFF</color>
+              <color name="abh_text_primary">#1A1C1E</color>
+              <color name="abh_text_secondary">#5F6368</color>
+          </resources>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/values/themes.xml
+          <resources>
+              <style name="Theme.ABHPhone" parent="Theme.MaterialComponents.Light.NoActionBar">
+                  <item name="colorPrimary">@color/abh_primary</item>
+                  <item name="colorPrimaryVariant">@color/abh_primary_dark</item>
+                  <item name="colorOnPrimary">#FFFFFF</item>
+                  <item name="colorSecondary">@color/abh_accent</item>
+                  <item name="android:statusBarColor">@color/abh_primary_dark</item>
+                  <item name="android:windowBackground">@color/abh_bg</item>
+              </style>
+          </resources>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/ic_phone.xml
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#1565C0"
+                  android:pathData="M6.62,10.79c1.44,2.83 3.76,5.14 6.59,6.59l2.2,-2.2c0.27,-0.27 0.67,-0.36 1.02,-0.24 1.12,0.37 2.33,0.57 3.57,0.57 0.55,0 1,0.45 1,1V20c0,0.55 -0.45,1 -1,1 -9.39,0 -17,-7.61 -17,-17 0,-0.55 0.45,-1 1,-1h3.5c0.55,0 1,0.45 1,1 0,1.25 0.2,2.45 0.57,3.57 0.11,0.35 0.03,0.74 -0.25,1.02l-2.2,2.2z"/>
+          </vector>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/ic_call_in.xml
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#2E7D32"
+                  android:pathData="M20,5.41L18.59,4 7,15.59V9H5v10h10v-2H8.41z"/>
+          </vector>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/ic_call_out.xml
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#1565C0"
+                  android:pathData="M9,5v2h6.59L4,18.59 5.41,20 17,8.41V15h2V5z"/>
+          </vector>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/ic_call_missed.xml
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#C62828"
+                  android:pathData="M19.59,7L12,14.59 6.41,9H11V7H3v8h2v-4.59l7,7 9,-9z"/>
+          </vector>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/ic_contacts.xml
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#5F6368"
+                  android:pathData="M12,12c2.21,0 4,-1.79 4,-4s-1.79,-4 -4,-4 -4,1.79 -4,4 1.79,4 4,4zm0,2c-2.67,0 -8,1.34 -8,4v2h16v-2c0,-2.66 -5.33,-4 -8,-4z"/>
+          </vector>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/ic_history.xml
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#5F6368"
+                  android:pathData="M13,3c-4.97,0 -9,4.03 -9,9H1l3.89,3.89 0.07,0.14L9,12H6c0,-3.87 3.13,-7 7,-7s7,3.13 7,7 -3.13,7 -7,7c-1.93,0 -3.68,-0.79 -4.94,-2.06l-1.42,1.42C8.27,19.99 10.51,21 13,21c4.97,0 9,-4.03 9,-9s-4.03,-9 -9,-9zm-1,5v5l4.28,2.54 0.72,-1.21 -3.5,-2.08V8H12z"/>
+          </vector>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/ic_dialpad.xml
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FFFFFF"
+                  android:pathData="M12,19c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2zM6,1c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2zM6,7c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2zM6,13c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2zM18,5c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM12,13c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2zM18,13c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2zM18,7c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2zM12,7c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2zM12,1c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2z"/>
+          </vector>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/ic_settings.xml
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#5F6368"
+                  android:pathData="M19.14,12.94c0.04,-0.3 0.06,-0.61 0.06,-0.94 0,-0.32 -0.02,-0.64 -0.07,-0.94l2.03,-1.58c0.18,-0.14 0.23,-0.41 0.12,-0.61l-1.92,-3.32c-0.12,-0.22 -0.37,-0.29 -0.59,-0.22l-2.39,0.96c-0.5,-0.38 -1.03,-0.7 -1.62,-0.94L14.4,2.81c-0.04,-0.24 -0.24,-0.41 -0.48,-0.41h-3.84c-0.24,0 -0.43,0.17 -0.47,0.41L9.25,5.35C8.66,5.59 8.12,5.92 7.63,6.29L5.24,5.33c-0.22,-0.08 -0.47,0 -0.59,0.22L2.74,8.87C2.62,9.08 2.66,9.34 2.86,9.48l2.03,1.58C4.84,11.36 4.8,11.69 4.8,12s0.02,0.64 0.07,0.94l-2.03,1.58c-0.18,0.14 -0.23,0.41 -0.12,0.61l1.92,3.32c0.12,0.22 0.37,0.29 0.59,0.22l2.39,-0.96c0.5,0.38 1.03,0.7 1.62,0.94l0.36,2.54c0.05,0.24 0.24,0.41 0.48,0.41h3.84c0.24,0 0.44,-0.17 0.47,-0.41l0.36,-2.54c0.59,-0.24 1.13,-0.56 1.62,-0.94l2.39,0.96c0.22,0.08 0.47,0 0.59,-0.22l1.92,-3.32c0.12,-0.22 0.07,-0.47 -0.12,-0.61l-2.01,-1.58zM12,15.6c-1.98,0 -3.6,-1.62 -3.6,-3.6s1.62,-3.6 3.6,-3.6 3.6,1.62 3.6,3.6 -1.62,3.6 -3.6,3.6z"/>
+          </vector>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/menu/bottom_nav_menu.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <menu xmlns:android="http://schemas.android.com/apk/res/android">
+              <item
+                  android:id="@+id/nav_recents"
+                  android:icon="@drawable/ic_history"
+                  android:title="Calls" />
+              <item
+                  android:id="@+id/nav_contacts"
+                  android:icon="@drawable/ic_contacts"
+                  android:title="Contacts" />
+              <item
+                  android:id="@+id/nav_settings"
+                  android:icon="@drawable/ic_settings"
+                  android:title="Settings &amp; Rec" />
+          </menu>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/layout/activity_main.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:app="http://schemas.android.com/apk/res-auto"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="@color/abh_bg">
+
+              <LinearLayout
+                  android:id="@+id/topBar"
+                  android:layout_width="match_parent"
+                  android:layout_height="56dp"
+                  android:background="@color/abh_primary"
+                  android:gravity="center_vertical"
+                  android:paddingHorizontal="16dp">
+
+                  <TextView
+                      android:layout_width="0dp"
+                      android:layout_height="wrap_content"
+                      android:layout_weight="1"
+                      android:text="ABH Phone"
+                      android:textColor="#FFFFFF"
+                      android:textSize="20sp"
+                      android:textStyle="bold" />
+
+                  <TextView
+                      android:id="@+id/tvRecBadge"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:background="#2E7D32"
+                      android:paddingHorizontal="8dp"
+                      android:paddingVertical="3dp"
+                      android:text="AUTO REC ON"
+                      android:textColor="#FFFFFF"
+                      android:textSize="10sp"
+                      android:textStyle="bold" />
+              </LinearLayout>
+
+              <FrameLayout
+                  android:id="@+id/fragmentContainer"
+                  android:layout_width="match_parent"
+                  android:layout_height="match_parent"
+                  android:layout_above="@id/bottomNav"
+                  android:layout_below="@id/topBar" />
+
+              <com.google.android.material.floatingactionbutton.FloatingActionButton
+                  android:id="@+id/fabDialpad"
+                  android:layout_width="wrap_content"
+                  android:layout_height="wrap_content"
+                  android:layout_above="@id/bottomNav"
+                  android:layout_alignParentEnd="true"
+                  android:layout_margin="16dp"
+                  android:contentDescription="Dialpad"
+                  android:src="@drawable/ic_dialpad"
+                  app:backgroundTint="@color/abh_primary"
+                  app:tint="#FFFFFF" />
+
+              <com.google.android.material.bottomnavigation.BottomNavigationView
+                  android:id="@+id/bottomNav"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:layout_alignParentBottom="true"
+                  android:background="#FFFFFF"
+                  app:menu="@menu/bottom_nav_menu" />
+
+              <LinearLayout
+                  android:id="@+id/defaultDialerOverlay"
+                  android:layout_width="match_parent"
+                  android:layout_height="match_parent"
+                  android:background="#F5F7FA"
+                  android:clickable="true"
+                  android:focusable="true"
+                  android:gravity="center"
+                  android:orientation="vertical"
+                  android:padding="28dp"
+                  android:visibility="gone">
+
+                  <ImageView
+                      android:layout_width="72dp"
+                      android:layout_height="72dp"
+                      android:src="@drawable/ic_phone" />
+
+                  <TextView
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="16dp"
+                      android:text="ABH Phone Default App Set Pannunga"
+                      android:textAlignment="center"
+                      android:textColor="@color/abh_text_primary"
+                      android:textSize="20sp"
+                      android:textStyle="bold" />
+
+                  <TextView
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="10dp"
+                      android:text="Call Screen, Caller ID &amp; Auto Call Recording work aaga ABH Phone-a Default Phone App-a set pannanum."
+                      android:textAlignment="center"
+                      android:textColor="@color/abh_text_secondary"
+                      android:textSize="14sp" />
+
+                  <Button
+                      android:id="@+id/btnSetDefault"
+                      android:layout_width="match_parent"
+                      android:layout_height="52dp"
+                      android:layout_marginTop="24dp"
+                      android:backgroundTint="@color/abh_primary"
+                      android:text="Set ABH Phone as Default"
+                      android:textColor="#FFFFFF" />
+              </LinearLayout>
+
+          </RelativeLayout>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/layout/fragment_call_log.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="@color/abh_bg"
+              android:orientation="vertical">
+
+              <EditText
+                  android:id="@+id/etSearchCalls"
+                  android:layout_width="match_parent"
+                  android:layout_height="44dp"
+                  android:layout_margin="10dp"
+                  android:background="#FFFFFF"
+                  android:hint="Search name or number..."
+                  android:paddingHorizontal="14dp"
+                  android:singleLine="true"
+                  android:textSize="14sp" />
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:orientation="horizontal"
+                  android:paddingHorizontal="10dp"
+                  android:paddingBottom="8dp">
+
+                  <Button
+                      android:id="@+id/btnFilterAll"
+                      android:layout_width="0dp"
+                      android:layout_height="38dp"
+                      android:layout_marginEnd="6dp"
+                      android:layout_weight="1"
+                      android:text="All Calls"
+                      android:textColor="#FFFFFF"
+                      android:textSize="12sp" />
+
+                  <Button
+                      android:id="@+id/btnFilterIncoming"
+                      android:layout_width="0dp"
+                      android:layout_height="38dp"
+                      android:layout_marginEnd="6dp"
+                      android:layout_weight="1"
+                      android:text="Incoming"
+                      android:textColor="#FFFFFF"
+                      android:textSize="12sp" />
+
+                  <Button
+                      android:id="@+id/btnFilterOutgoing"
+                      android:layout_width="0dp"
+                      android:layout_height="38dp"
+                      android:layout_weight="1"
+                      android:text="Outgoing"
+                      android:textColor="#FFFFFF"
+                      android:textSize="12sp" />
+              </LinearLayout>
+
+              <TextView
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:paddingHorizontal="14dp"
+                  android:paddingBottom="4dp"
+                  android:text="Tip: Swipe Left or Right to Call • Tap for Call / SMS / WhatsApp"
+                  android:textColor="@color/abh_text_secondary"
+                  android:textSize="11sp" />
+
+              <androidx.recyclerview.widget.RecyclerView
+                  android:id="@+id/rvCallLogs"
+                  android:layout_width="match_parent"
+                  android:layout_height="0dp"
+                  android:layout_weight="1" />
+          </LinearLayout>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/layout/item_call_log.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:app="http://schemas.android.com/apk/res-auto"
+              android:layout_width="match_parent"
+              android:layout_height="wrap_content"
+              android:layout_marginHorizontal="10dp"
+              android:layout_marginVertical="4dp"
+              app:cardCornerRadius="10dp"
+              app:cardElevation="1dp">
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:orientation="vertical"
+                  android:padding="12dp">
+
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:gravity="center_vertical"
+                      android:orientation="horizontal">
+
+                      <ImageView
+                          android:id="@+id/ivCallType"
+                          android:layout_width="24dp"
+                          android:layout_height="24dp"
+                          android:src="@drawable/ic_call_in" />
+
+                      <LinearLayout
+                          android:layout_width="0dp"
+                          android:layout_height="wrap_content"
+                          android:layout_marginStart="12dp"
+                          android:layout_weight="1"
+                          android:orientation="vertical">
+
+                          <TextView
+                              android:id="@+id/tvName"
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:text="Unknown"
+                              android:textColor="@color/abh_text_primary"
+                              android:textSize="16sp"
+                              android:textStyle="bold" />
+
+                          <TextView
+                              android:id="@+id/tvNumber"
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:text="+91 9876543210"
+                              android:textColor="@color/abh_text_secondary"
+                              android:textSize="13sp" />
+                      </LinearLayout>
+
+                      <LinearLayout
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:gravity="end"
+                          android:orientation="vertical">
+
+                          <TextView
+                              android:id="@+id/tvTime"
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:text="10:30 AM"
+                              android:textColor="@color/abh_text_secondary"
+                              android:textSize="12sp" />
+
+                          <TextView
+                              android:id="@+id/btnTagName"
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:layout_marginTop="4dp"
+                              android:background="#E3F2FD"
+                              android:paddingHorizontal="6dp"
+                              android:paddingVertical="2dp"
+                              android:text="+ Tag Name"
+                              android:textColor="@color/abh_primary"
+                              android:textSize="11sp"
+                              android:visibility="gone" />
+                      </LinearLayout>
+                  </LinearLayout>
+
+                  <LinearLayout
+                      android:id="@+id/layoutActions"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="10dp"
+                      android:orientation="horizontal"
+                      android:visibility="gone">
+
+                      <Button
+                          android:id="@+id/btnActionCall"
+                          android:layout_width="0dp"
+                          android:layout_height="40dp"
+                          android:layout_marginEnd="6dp"
+                          android:layout_weight="1"
+                          android:backgroundTint="@color/abh_green"
+                          android:text="Call"
+                          android:textColor="#FFFFFF"
+                          android:textSize="12sp" />
+
+                      <Button
+                          android:id="@+id/btnActionSms"
+                          android:layout_width="0dp"
+                          android:layout_height="40dp"
+                          android:layout_marginEnd="6dp"
+                          android:layout_weight="1"
+                          android:backgroundTint="@color/abh_primary"
+                          android:text="Message"
+                          android:textColor="#FFFFFF"
+                          android:textSize="12sp" />
+
+                      <Button
+                          android:id="@+id/btnActionWa"
+                          android:layout_width="0dp"
+                          android:layout_height="40dp"
+                          android:layout_weight="1"
+                          android:backgroundTint="#25D366"
+                          android:text="WhatsApp"
+                          android:textColor="#FFFFFF"
+                          android:textSize="12sp" />
+                  </LinearLayout>
+              </LinearLayout>
+          </com.google.android.material.card.MaterialCardView>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/layout/fragment_contacts.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="@color/abh_bg"
+              android:orientation="vertical">
+
+              <EditText
+                  android:id="@+id/etSearchContacts"
+                  android:layout_width="match_parent"
+                  android:layout_height="44dp"
+                  android:layout_margin="10dp"
+                  android:background="#FFFFFF"
+                  android:hint="Search contacts..."
+                  android:paddingHorizontal="14dp"
+                  android:singleLine="true"
+                  android:textSize="14sp" />
+
+              <androidx.recyclerview.widget.RecyclerView
+                  android:id="@+id/rvContacts"
+                  android:layout_width="match_parent"
+                  android:layout_height="0dp"
+                  android:layout_weight="1" />
+          </LinearLayout>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/layout/item_contact.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:app="http://schemas.android.com/apk/res-auto"
+              android:layout_width="match_parent"
+              android:layout_height="wrap_content"
+              android:layout_marginHorizontal="10dp"
+              android:layout_marginVertical="4dp"
+              app:cardCornerRadius="10dp"
+              app:cardElevation="1dp">
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:orientation="vertical"
+                  android:padding="12dp">
+
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:gravity="center_vertical"
+                      android:orientation="horizontal">
+
+                      <TextView
+                          android:id="@+id/tvAvatar"
+                          android:layout_width="40dp"
+                          android:layout_height="40dp"
+                          android:background="@color/abh_primary"
+                          android:gravity="center"
+                          android:text="A"
+                          android:textColor="#FFFFFF"
+                          android:textSize="18sp"
+                          android:textStyle="bold" />
+
+                      <LinearLayout
+                          android:layout_width="0dp"
+                          android:layout_height="wrap_content"
+                          android:layout_marginStart="12dp"
+                          android:layout_weight="1"
+                          android:orientation="vertical">
+
+                          <TextView
+                              android:id="@+id/tvContactName"
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:text="Contact Name"
+                              android:textColor="@color/abh_text_primary"
+                              android:textSize="16sp"
+                              android:textStyle="bold" />
+
+                          <TextView
+                              android:id="@+id/tvContactNumber"
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:text="9876543210"
+                              android:textColor="@color/abh_text_secondary"
+                              android:textSize="13sp" />
+                      </LinearLayout>
+                  </LinearLayout>
+
+                  <LinearLayout
+                      android:id="@+id/layoutContactActions"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="10dp"
+                      android:orientation="horizontal"
+                      android:visibility="gone">
+
+                      <Button
+                          android:id="@+id/btnContactCall"
+                          android:layout_width="0dp"
+                          android:layout_height="40dp"
+                          android:layout_marginEnd="6dp"
+                          android:layout_weight="1"
+                          android:backgroundTint="@color/abh_green"
+                          android:text="Call"
+                          android:textColor="#FFFFFF"
+                          android:textSize="12sp" />
+
+                      <Button
+                          android:id="@+id/btnContactSms"
+                          android:layout_width="0dp"
+                          android:layout_height="40dp"
+                          android:layout_marginEnd="6dp"
+                          android:layout_weight="1"
+                          android:backgroundTint="@color/abh_primary"
+                          android:text="Message"
+                          android:textColor="#FFFFFF"
+                          android:textSize="12sp" />
+
+                      <Button
+                          android:id="@+id/btnContactWa"
+                          android:layout_width="0dp"
+                          android:layout_height="40dp"
+                          android:layout_weight="1"
+                          android:backgroundTint="#25D366"
+                          android:text="WhatsApp"
+                          android:textColor="#FFFFFF"
+                          android:textSize="12sp" />
+                  </LinearLayout>
+              </LinearLayout>
+          </com.google.android.material.card.MaterialCardView>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/layout/fragment_settings.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="@color/abh_bg">
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:orientation="vertical"
+                  android:padding="14dp">
+
+                  <TextView
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:text="Automatic Call Recording"
+                      android:textColor="@color/abh_text_primary"
+                      android:textSize="17sp"
+                      android:textStyle="bold" />
+
+                  <androidx.appcompat.widget.SwitchCompat
+                      android:id="@+id/switchAutoRec"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="8dp"
+                      android:text="Enable Automatic Call Recording"
+                      android:textSize="15sp" />
+
+                  <RadioGroup
+                      android:id="@+id/rgRecMode"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="6dp">
+
+                      <RadioButton
+                          android:id="@+id/rbAllCalls"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:text="All Calls Recording" />
+
+                      <RadioButton
+                          android:id="@+id/rbSavedOnly"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:text="Saved Contacts Only Recording" />
+
+                      <RadioButton
+                          android:id="@+id/rbNewOnly"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:text="New / Unsaved Numbers Only Recording" />
+                  </RadioGroup>
+
+                  <TextView
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="12dp"
+                      android:text="Recording Audio Source (Change if voice low)"
+                      android:textColor="@color/abh_text_secondary"
+                      android:textSize="13sp" />
+
+                  <RadioGroup
+                      android:id="@+id/rgAudioSource"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:orientation="horizontal">
+
+                      <RadioButton
+                          android:id="@+id/rbSrcComm"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:text="VoiceComm" />
+
+                      <RadioButton
+                          android:id="@+id/rbSrcMic"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:text="Mic" />
+
+                      <RadioButton
+                          android:id="@+id/rbSrcRecog"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:text="VoiceRecog" />
+                  </RadioGroup>
+
+                  <View
+                      android:layout_width="match_parent"
+                      android:layout_height="1dp"
+                      android:layout_marginVertical="14dp"
+                      android:background="#DDDDDD" />
+
+                  <TextView
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:text="Caller ID Lookup API (Optional for Unsaved Numbers)"
+                      android:textColor="@color/abh_text_primary"
+                      android:textSize="15sp"
+                      android:textStyle="bold" />
+
+                  <EditText
+                      android:id="@+id/etCallerApi"
+                      android:layout_width="match_parent"
+                      android:layout_height="44dp"
+                      android:layout_marginTop="6dp"
+                      android:background="#FFFFFF"
+                      android:hint="https://your-api.com/lookup?number="
+                      android:paddingHorizontal="10dp"
+                      android:singleLine="true"
+                      android:textSize="13sp" />
+
+                  <Button
+                      android:id="@+id/btnSaveApi"
+                      android:layout_width="wrap_content"
+                      android:layout_height="40dp"
+                      android:layout_marginTop="6dp"
+                      android:backgroundTint="@color/abh_primary"
+                      android:text="Save Caller ID URL"
+                      android:textColor="#FFFFFF" />
+
+                  <View
+                      android:layout_width="match_parent"
+                      android:layout_height="1dp"
+                      android:layout_marginVertical="14dp"
+                      android:background="#DDDDDD" />
+
+                  <TextView
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:text="Recorded Calls"
+                      android:textColor="@color/abh_text_primary"
+                      android:textSize="17sp"
+                      android:textStyle="bold" />
+
+                  <androidx.recyclerview.widget.RecyclerView
+                      android:id="@+id/rvRecordings"
+                      android:layout_width="match_parent"
+                      android:layout_height="300dp"
+                      android:layout_marginTop="8dp" />
+              </LinearLayout>
+          </ScrollView>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/layout/item_recording.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:app="http://schemas.android.com/apk/res-auto"
+              android:layout_width="match_parent"
+              android:layout_height="wrap_content"
+              android:layout_marginVertical="4dp"
+              app:cardCornerRadius="8dp">
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:gravity="center_vertical"
+                  android:orientation="horizontal"
+                  android:padding="10dp">
+
+                  <LinearLayout
+                      android:layout_width="0dp"
+                      android:layout_height="wrap_content"
+                      android:layout_weight="1"
+                      android:orientation="vertical">
+
+                      <TextView
+                          android:id="@+id/tvRecName"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:text="Recording"
+                          android:textColor="@color/abh_text_primary"
+                          android:textSize="14sp"
+                          android:textStyle="bold" />
+
+                      <TextView
+                          android:id="@+id/tvRecInfo"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:text="Size / Date"
+                          android:textColor="@color/abh_text_secondary"
+                          android:textSize="12sp" />
+                  </LinearLayout>
+
+                  <Button
+                      android:id="@+id/btnRecPlay"
+                      android:layout_width="wrap_content"
+                      android:layout_height="36dp"
+                      android:layout_marginEnd="4dp"
+                      android:backgroundTint="@color/abh_primary"
+                      android:text="Play"
+                      android:textColor="#FFFFFF"
+                      android:textSize="11sp" />
+
+                  <Button
+                      android:id="@+id/btnRecShare"
+                      android:layout_width="wrap_content"
+                      android:layout_height="36dp"
+                      android:layout_marginEnd="4dp"
+                      android:backgroundTint="@color/abh_green"
+                      android:text="Share"
+                      android:textColor="#FFFFFF"
+                      android:textSize="11sp" />
+
+                  <Button
+                      android:id="@+id/btnRecDelete"
+                      android:layout_width="wrap_content"
+                      android:layout_height="36dp"
+                      android:backgroundTint="@color/abh_red"
+                      android:text="Del"
+                      android:textColor="#FFFFFF"
+                      android:textSize="11sp" />
+              </LinearLayout>
+          </com.google.android.material.card.MaterialCardView>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/layout/activity_in_call.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="#0D1B2A"
+              android:gravity="center_horizontal"
+              android:orientation="vertical"
+              android:padding="24dp">
+
+              <TextView
+                  android:id="@+id/tvInCallRecStatus"
+                  android:layout_width="wrap_content"
+                  android:layout_height="wrap_content"
+                  android:layout_marginTop="16dp"
+                  android:background="#C62828"
+                  android:paddingHorizontal="10dp"
+                  android:paddingVertical="4dp"
+                  android:text="● RECORDING"
+                  android:textColor="#FFFFFF"
+                  android:textSize="12sp"
+                  android:textStyle="bold"
+                  android:visibility="gone" />
+
+              <TextView
+                  android:id="@+id/tvCallerName"
+                  android:layout_width="wrap_content"
+                  android:layout_height="wrap_content"
+                  android:layout_marginTop="36dp"
+                  android:text="Unknown"
+                  android:textAlignment="center"
+                  android:textColor="#FFFFFF"
+                  android:textSize="28sp"
+                  android:textStyle="bold" />
+
+              <TextView
+                  android:id="@+id/tvCallerNumber"
+                  android:layout_width="wrap_content"
+                  android:layout_height="wrap_content"
+                  android:layout_marginTop="8dp"
+                  android:text="+91 0000000000"
+                  android:textColor="#B0BEC5"
+                  android:textSize="17sp" />
+
+              <TextView
+                  android:id="@+id/tvCallState"
+                  android:layout_width="wrap_content"
+                  android:layout_height="wrap_content"
+                  android:layout_marginTop="12dp"
+                  android:text="Calling..."
+                  android:textColor="#80CBC4"
+                  android:textSize="16sp" />
+
+              <Button
+                  android:id="@+id/btnInCallTag"
+                  android:layout_width="wrap_content"
+                  android:layout_height="36dp"
+                  android:layout_marginTop="12dp"
+                  android:backgroundTint="#1E3A5F"
+                  android:text="+ Save / Tag Name"
+                  android:textColor="#FFFFFF"
+                  android:textSize="12sp" />
+
+              <View
+                  android:layout_width="match_parent"
+                  android:layout_height="0dp"
+                  android:layout_weight="1" />
+
+              <LinearLayout
+                  android:id="@+id/layoutActiveControls"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:layout_marginBottom="28dp"
+                  android:gravity="center"
+                  android:orientation="horizontal">
+
+                  <Button
+                      android:id="@+id/btnMute"
+                      android:layout_width="0dp"
+                      android:layout_height="52dp"
+                      android:layout_marginEnd="8dp"
+                      android:layout_weight="1"
+                      android:backgroundTint="#263238"
+                      android:text="Mute"
+                      android:textColor="#FFFFFF" />
+
+                  <Button
+                      android:id="@+id/btnSpeaker"
+                      android:layout_width="0dp"
+                      android:layout_height="52dp"
+                      android:layout_marginEnd="8dp"
+                      android:layout_weight="1"
+                      android:backgroundTint="#263238"
+                      android:text="Speaker"
+                      android:textColor="#FFFFFF" />
+
+                  <Button
+                      android:id="@+id/btnHold"
+                      android:layout_width="0dp"
+                      android:layout_height="52dp"
+                      android:layout_weight="1"
+                      android:backgroundTint="#263238"
+                      android:text="Hold"
+                      android:textColor="#FFFFFF" />
+              </LinearLayout>
+
+              <LinearLayout
+                  android:id="@+id/layoutIncomingButtons"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:layout_marginBottom="32dp"
+                  android:gravity="center"
+                  android:orientation="horizontal"
+                  android:visibility="gone">
+
+                  <Button
+                      android:id="@+id/btnReject"
+                      android:layout_width="0dp"
+                      android:layout_height="60dp"
+                      android:layout_marginEnd="16dp"
+                      android:layout_weight="1"
+                      android:backgroundTint="#C62828"
+                      android:text="Decline"
+                      android:textColor="#FFFFFF"
+                      android:textSize="16sp" />
+
+                  <Button
+                      android:id="@+id/btnAnswer"
+                      android:layout_width="0dp"
+                      android:layout_height="60dp"
+                      android:layout_weight="1"
+                      android:backgroundTint="#2E7D32"
+                      android:text="Answer"
+                      android:textColor="#FFFFFF"
+                      android:textSize="16sp" />
+              </LinearLayout>
+
+              <Button
+                  android:id="@+id/btnEndCall"
+                  android:layout_width="match_parent"
+                  android:layout_height="60dp"
+                  android:layout_marginBottom="24dp"
+                  android:backgroundTint="#C62828"
+                  android:text="End Call"
+                  android:textColor="#FFFFFF"
+                  android:textSize="17sp" />
+          </LinearLayout>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/layout/dialog_dialpad.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="wrap_content"
+              android:orientation="vertical"
+              android:padding="16dp">
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:gravity="center_vertical"
+                  android:orientation="horizontal">
+
+                  <EditText
+                      android:id="@+id/etDialNumber"
+                      android:layout_width="0dp"
+                      android:layout_height="52dp"
+                      android:layout_weight="1"
+                      android:gravity="center"
+                      android:hint="Enter number"
+                      android:inputType="phone"
+                      android:textSize="22sp"
+                      android:textStyle="bold" />
+
+                  <Button
+                      android:id="@+id/btnDialBackspace"
+                      android:layout_width="56dp"
+                      android:layout_height="48dp"
+                      android:backgroundTint="#E0E0E0"
+                      android:text="⌫"
+                      android:textColor="#000000"
+                      android:textSize="18sp" />
+              </LinearLayout>
+
+              <GridLayout
+                  android:id="@+id/gridDialpad"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:layout_marginTop="12dp"
+                  android:columnCount="3">
+
+                  <Button android:id="@+id/d1" android:layout_width="0dp" android:layout_height="54dp" android:layout_columnWeight="1" android:layout_margin="4dp" android:text="1" android:textSize="20sp" />
+                  <Button android:id="@+id/d2" android:layout_width="0dp" android:layout_height="54dp" android:layout_columnWeight="1" android:layout_margin="4dp" android:text="2" android:textSize="20sp" />
+                  <Button android:id="@+id/d3" android:layout_width="0dp" android:layout_height="54dp" android:layout_columnWeight="1" android:layout_margin="4dp" android:text="3" android:textSize="20sp" />
+                  <Button android:id="@+id/d4" android:layout_width="0dp" android:layout_height="54dp" android:layout_columnWeight="1" android:layout_margin="4dp" android:text="4" android:textSize="20sp" />
+                  <Button android:id="@+id/d5" android:layout_width="0dp" android:layout_height="54dp" android:layout_columnWeight="1" android:layout_margin="4dp" android:text="5" android:textSize="20sp" />
+                  <Button android:id="@+id/d6" android:layout_width="0dp" android:layout_height="54dp" android:layout_columnWeight="1" android:layout_margin="4dp" android:text="6" android:textSize="20sp" />
+                  <Button android:id="@+id/d7" android:layout_width="0dp" android:layout_height="54dp" android:layout_columnWeight="1" android:layout_margin="4dp" android:text="7" android:textSize="20sp" />
+                  <Button android:id="@+id/d8" android:layout_width="0dp" android:layout_height="54dp" android:layout_columnWeight="1" android:layout_margin="4dp" android:text="8" android:textSize="20sp" />
+                  <Button android:id="@+id/d9" android:layout_width="0dp" android:layout_height="54dp" android:layout_columnWeight="1" android:layout_margin="4dp" android:text="9" android:textSize="20sp" />
+                  <Button android:id="@+id/dStar" android:layout_width="0dp" android:layout_height="54dp" android:layout_columnWeight="1" android:layout_margin="4dp" android:text="*" android:textSize="20sp" />
+                  <Button android:id="@+id/d0" android:layout_width="0dp" android:layout_height="54dp" android:layout_columnWeight="1" android:layout_margin="4dp" android:text="0" android:textSize="20sp" />
+                  <Button android:id="@+id/dHash" android:layout_width="0dp" android:layout_height="54dp" android:layout_columnWeight="1" android:layout_margin="4dp" android:text="#" android:textSize="20sp" />
+              </GridLayout>
+
+              <Button
+                  android:id="@+id/btnDialCall"
+                  android:layout_width="match_parent"
+                  android:layout_height="52dp"
+                  android:layout_marginTop="12dp"
+                  android:backgroundTint="@color/abh_green"
+                  android:text="CALL"
+                  android:textColor="#FFFFFF"
+                  android:textSize="17sp" />
+          </LinearLayout>
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/abh/phone/PrefsHelper.kt
+          package com.abh.phone
+
+          import android.content.Context
+          import android.media.MediaRecorder
+
+          object PrefsHelper {
+              private const val PREF_NAME = "abh_phone_prefs"
+              private const val KEY_REC_ENABLED = "rec_enabled"
+              private const val KEY_REC_MODE = "rec_mode"
+              private const val KEY_AUDIO_SOURCE = "audio_source"
+              private const val KEY_CALLER_API = "caller_api"
+
+              const val MODE_ALL = "ALL"
+              const val MODE_SAVED_ONLY = "SAVED_ONLY"
+              const val MODE_NEW_ONLY = "NEW_ONLY"
+
+              private fun prefs(context: Context) =
+                  context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+
+              fun isRecEnabled(context: Context): Boolean =
+                  prefs(context).getBoolean(KEY_REC_ENABLED, true)
+
+              fun setRecEnabled(context: Context, enabled: Boolean) {
+                  prefs(context).edit().putBoolean(KEY_REC_ENABLED, enabled).apply()
+              }
+
+              fun getRecMode(context: Context): String =
+                  prefs(context).getString(KEY_REC_MODE, MODE_ALL) ?: MODE_ALL
+
+              fun setRecMode(context: Context, mode: String) {
+                  prefs(context).edit().putString(KEY_REC_MODE, mode).apply()
+              }
+
+              fun getAudioSource(context: Context): Int =
+                  prefs(context).getInt(KEY_AUDIO_SOURCE, MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+
+              fun setAudioSource(context: Context, source: Int) {
+                  prefs(context).edit().putInt(KEY_AUDIO_SOURCE, source).apply()
+              }
+
+              fun getCallerApiUrl(context: Context): String =
+                  prefs(context).getString(KEY_CALLER_API, "") ?: ""
+
+              fun setCallerApiUrl(context: Context, url: String) {
+                  prefs(context).edit().putString(KEY_CALLER_API, url.trim()).apply()
+              }
+
+              private fun normKey(number: String): String {
+                  val digits = number.filter { it.isDigit() }
+                  return if (digits.length > 10) digits.takeLast(10) else digits
+              }
+
+              fun saveCallerName(context: Context, number: String, name: String) {
+                  val k = normKey(number)
+                  if (k.isNotEmpty() && name.isNotBlank()) {
+                      prefs(context).edit().putString("cid_$k", name.trim()).apply()
+                  }
+              }
+
+              fun getCachedCallerName(context: Context, number: String): String? {
+                  val k = normKey(number)
+                  if (k.isEmpty()) return null
+                  return prefs(context).getString("cid_$k", null)
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/abh/phone/CallerIdHelper.kt
+          package com.abh.phone
+
+          import android.Manifest
+          import android.content.Context
+          import android.content.pm.PackageManager
+          import android.net.Uri
+          import android.provider.ContactsContract
+          import androidx.core.content.ContextCompat
+          import org.json.JSONObject
+          import java.net.HttpURLConnection
+          import java.net.URL
+          import java.net.URLEncoder
+          import java.util.concurrent.Executors
+
+          data class CallerInfo(val displayName: String, val isSaved: Boolean)
+
+          object CallerIdHelper {
+              private val executor = Executors.newCachedThreadPool()
+
+              fun resolveLocal(context: Context, number: String, cachedName: String? = null): CallerInfo {
+                  if (number.isBlank()) return CallerInfo("Private Number", false)
+                  val contactName = getContactName(context, number)
+                  if (!contactName.isNullOrBlank()) {
+                      return CallerInfo(contactName, true)
+                  }
+                  val tagged = PrefsHelper.getCachedCallerName(context, number)
+                  if (!tagged.isNullOrBlank()) {
+                      return CallerInfo(tagged, false)
+                  }
+                  if (!cachedName.isNullOrBlank()) {
+                      return CallerInfo(cachedName, false)
+                  }
+                  return CallerInfo("Unknown Caller", false)
+              }
+
+              fun getContactName(context: Context, number: String): String? {
+                  if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS)
+                      != PackageManager.PERMISSION_GRANTED
+                  ) return null
+                  return try {
+                      val uri = Uri.withAppendedPath(
+                          ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
+                          Uri.encode(number)
+                      )
+                      context.contentResolver.query(
+                          uri,
+                          arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME),
+                          null, null, null
+                      )?.use { cursor ->
+                          if (cursor.moveToFirst()) cursor.getString(0) else null
+                      }
+                  } catch (_: Exception) {
+                      null
+                  }
+              }
+
+              fun lookupOnlineIfConfigured(
+                  context: Context,
+                  number: String,
+                  onFound: (String) -> Unit
+              ) {
+                  val baseUrl = PrefsHelper.getCallerApiUrl(context)
+                  if (baseUrl.isBlank() || number.isBlank()) return
+                  executor.execute {
+                      try {
+                          val encoded = URLEncoder.encode(number, "UTF-8")
+                          val fullUrl = if (baseUrl.contains("?")) "$baseUrl$encoded" else "$baseUrl?number=$encoded"
+                          val conn = URL(fullUrl).openConnection() as HttpURLConnection
+                          conn.connectTimeout = 4000
+                          conn.readTimeout = 4000
+                          conn.requestMethod = "GET"
+                          if (conn.responseCode == 200) {
+                              val text = conn.inputStream.bufferedReader().readText()
+                              val json = JSONObject(text)
+                              val name = json.optString("name").ifBlank { json.optString("callerName") }
+                              if (name.isNotBlank()) {
+                                  PrefsHelper.saveCallerName(context, number, name)
+                                  onFound(name)
+                              }
+                          }
+                          conn.disconnect()
+                      } catch (_: Exception) {
+                      }
+                  }
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/abh/phone/ActionHelper.kt
+          package com.abh.phone
+
+          import android.Manifest
+          import android.content.ActivityNotFoundException
+          import android.content.Context
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.net.Uri
+          import android.os.Bundle
+          import android.telecom.TelecomManager
+          import android.widget.Toast
+          import androidx.core.content.ContextCompat
+
+          object ActionHelper {
+              fun makeCall(context: Context, number: String) {
+                  val clean = number.trim()
+                  if (clean.isEmpty()) return
+                  val hasCallPerm = ContextCompat.checkSelfPermission(
+                      context, Manifest.permission.CALL_PHONE
+                  ) == PackageManager.PERMISSION_GRANTED
+
+                  if (hasCallPerm) {
+                      try {
+                          val tm = context.getSystemService(TelecomManager::class.java)
+                          val uri = Uri.fromParts("tel", clean, null)
+                          tm.placeCall(uri, Bundle())
+                          return
+                      } catch (_: Exception) {
+                      }
+                      try {
+                          val intent = Intent(Intent.ACTION_CALL, Uri.parse("tel:${Uri.encode(clean)}"))
+                          intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                          context.startActivity(intent)
+                          return
+                      } catch (_: Exception) {
+                      }
+                  }
+
+                  val dial = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(clean)}"))
+                  dial.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                  context.startActivity(dial)
+              }
+
+              fun sendSms(context: Context, number: String) {
+                  val clean = number.trim()
+                  if (clean.isEmpty()) return
+                  try {
+                      val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${Uri.encode(clean)}"))
+                      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                      context.startActivity(intent)
+                  } catch (_: Exception) {
+                      Toast.makeText(context, "SMS app not found", Toast.LENGTH_SHORT).show()
+                  }
+              }
+
+              fun openWhatsApp(context: Context, number: String) {
+                  val digits = number.filter { it.isDigit() }
+                  if (digits.isEmpty()) return
+                  val waNum = if (digits.length == 10 && digits[0] in '6'..'9') {
+                      "91$digits"
+                  } else {
+                      digits
+                  }
+                  try {
+                      val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$waNum"))
+                      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                      context.startActivity(intent)
+                  } catch (_: ActivityNotFoundException) {
+                      Toast.makeText(context, "WhatsApp not installed", Toast.LENGTH_SHORT).show()
+                  }
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/abh/phone/CallRecorderManager.kt
+          package com.abh.phone
+
+          import android.Manifest
+          import android.content.Context
+          import android.content.pm.PackageManager
+          import android.media.MediaRecorder
+          import android.os.Build
+          import androidx.core.content.ContextCompat
+          import java.io.File
+          import java.text.SimpleDateFormat
+          import java.util.Date
+          import java.util.Locale
+
+          object CallRecorderManager {
+              private var recorder: MediaRecorder? = null
+              var isRecording: Boolean = false
+                  private set
+              private var currentFile: File? = null
+
+              fun getRecordingsDir(context: Context): File {
+                  val dir = File(context.getExternalFilesDir(null), "Recordings")
+                  if (!dir.exists()) dir.mkdirs()
+                  return dir
+              }
+
+              fun shouldRecord(context: Context, number: String): Boolean {
+                  if (!PrefsHelper.isRecEnabled(context)) return false
+                  val isSaved = !CallerIdHelper.getContactName(context, number).isNullOrBlank()
+                  return when (PrefsHelper.getRecMode(context)) {
+                      PrefsHelper.MODE_SAVED_ONLY -> isSaved
+                      PrefsHelper.MODE_NEW_ONLY -> !isSaved
+                      else -> true
+                  }
+              }
+
+              @Synchronized
+              fun startRecordingIfNeeded(context: Context, number: String): Boolean {
+                  if (isRecording) return true
+                  if (!shouldRecord(context, number)) return false
+                  if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
+                      != PackageManager.PERMISSION_GRANTED
+                  ) return false
+
+                  val safeNum = number.filter { it.isDigit() || it == '+' }.ifBlank { "Unknown" }
+                  val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+                  val outFile = File(getRecordingsDir(context), "ABH_${safeNum}_$stamp.m4a")
+
+                  return try {
+                      val mr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                          MediaRecorder(context)
+                      } else {
+                          @Suppress("DEPRECATION")
+                          MediaRecorder()
+                      }
+                      mr.setAudioSource(PrefsHelper.getAudioSource(context))
+                      mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                      mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                      mr.setAudioEncodingBitRate(128000)
+                      mr.setAudioSamplingRate(44100)
+                      mr.setOutputFile(outFile.absolutePath)
+                      mr.prepare()
+                      mr.start()
+                      recorder = mr
+                      currentFile = outFile
+                      isRecording = true
+                      true
+                  } catch (_: Exception) {
+                      try { outFile.delete() } catch (_: Exception) {}
+                      recorder = null
+                      isRecording = false
+                      false
+                  }
+              }
+
+              @Synchronized
+              fun stopRecording() {
+                  if (!isRecording) return
+                  try {
+                      recorder?.stop()
+                  } catch (_: Exception) {
+                      try { currentFile?.delete() } catch (_: Exception) {}
+                  } finally {
+                      try { recorder?.release() } catch (_: Exception) {}
+                      recorder = null
+                      isRecording = false
+                      currentFile = null
+                  }
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/abh/phone/AbhCallScreeningService.kt
+          package com.abh.phone
+
+          import android.telecom.Call
+          import android.telecom.CallScreeningService
+
+          class AbhCallScreeningService : CallScreeningService() {
+              override fun onScreenCall(callDetails: Call.Details) {
+                  val number = callDetails.handle?.schemeSpecificPart ?: ""
+                  if (number.isNotBlank()) {
+                      val info = CallerIdHelper.resolveLocal(this, number)
+                      if (!info.isSaved) {
+                          CallerIdHelper.lookupOnlineIfConfigured(this, number) {}
+                      }
+                  }
+                  respondToCall(callDetails, CallResponse.Builder().build())
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/abh/phone/AbhInCallService.kt
+          package com.abh.phone
+
+          import android.content.Intent
+          import android.os.Build
+          import android.telecom.Call
+          import android.telecom.InCallService
+
+          class AbhInCallService : InCallService() {
+
+              interface CallUiListener {
+                  fun onCallStateChanged(call: Call)
+                  fun onCallEnded()
+              }
+
+              companion object {
+                  var instance: AbhInCallService? = null
+                  var currentCall: Call? = null
+                  var listener: CallUiListener? = null
+
+                  fun getCallState(call: Call): Int {
+                      return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                          call.details.state
+                      } else {
+                          @Suppress("DEPRECATION")
+                          call.state
+                      }
+                  }
+              }
+
+              private val callback = object : Call.Callback() {
+                  override fun onStateChanged(call: Call, state: Int) {
+                      super.onStateChanged(call, state)
+                      val num = call.details?.handle?.schemeSpecificPart ?: ""
+                      if (state == Call.STATE_ACTIVE) {
+                          CallRecorderManager.startRecordingIfNeeded(this@AbhInCallService, num)
+                      } else if (state == Call.STATE_DISCONNECTED) {
+                          CallRecorderManager.stopRecording()
+                      }
+                      listener?.onCallStateChanged(call)
+                  }
+              }
+
+              override fun onCreate() {
+                  super.onCreate()
+                  instance = this
+              }
+
+              override fun onCallAdded(call: Call) {
+                  super.onCallAdded(call)
+                  currentCall = call
+                  call.registerCallback(callback)
+
+                  val num = call.details?.handle?.schemeSpecificPart ?: ""
+                  if (getCallState(call) == Call.STATE_ACTIVE) {
+                      CallRecorderManager.startRecordingIfNeeded(this, num)
+                  }
+
+                  val intent = Intent(this, InCallActivity::class.java).apply {
+                      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                  }
+                  startActivity(intent)
+                  listener?.onCallStateChanged(call)
+              }
+
+              override fun onCallRemoved(call: Call) {
+                  super.onCallRemoved(call)
+                  call.unregisterCallback(callback)
+                  CallRecorderManager.stopRecording()
+                  if (currentCall == call) {
+                      currentCall = null
+                  }
+                  listener?.onCallEnded()
+              }
+
+              override fun onDestroy() {
+                  super.onDestroy()
+                  CallRecorderManager.stopRecording()
+                  instance = null
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/abh/phone/InCallActivity.kt
+          package com.abh.phone
+
+          import android.app.AlertDialog
+          import android.os.Bundle
+          import android.os.Handler
+          import android.os.Looper
+          import android.telecom.Call
+          import android.telecom.CallAudioState
+          import android.telecom.VideoProfile
+          import android.view.View
+          import android.widget.Button
+          import android.widget.EditText
+          import android.widget.LinearLayout
+          import android.widget.TextView
+          import androidx.appcompat.app.AppCompatActivity
+          import java.util.Locale
+
+          class InCallActivity : AppCompatActivity(), AbhInCallService.CallUiListener {
+
+              private lateinit var tvRecStatus: TextView
+              private lateinit var tvName: TextView
+              private lateinit var tvNumber: TextView
+              private lateinit var tvState: TextView
+              private lateinit var btnTag: Button
+              private lateinit var layoutActive: LinearLayout
+              private lateinit var layoutIncoming: LinearLayout
+              private lateinit var btnMute: Button
+              private lateinit var btnSpeaker: Button
+              private lateinit var btnHold: Button
+              private lateinit var btnEndCall: Button
+
+              private var isMuted = false
+              private var isSpeaker = false
+              private var isOnHold = false
+              private var activeStartTime = 0L
+              private val handler = Handler(Looper.getMainLooper())
+
+              private val timerRunnable = object : Runnable {
+                  override fun run() {
+                      if (activeStartTime > 0L) {
+                          val sec = ((System.currentTimeMillis() - activeStartTime) / 1000).toInt()
+                          tvState.text = String.format(Locale.US, "%02d:%02d", sec / 60, sec % 60)
+                          tvRecStatus.visibility = if (CallRecorderManager.isRecording) View.VISIBLE else View.GONE
+                          handler.postDelayed(this, 1000)
+                      }
+                  }
+              }
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  setContentView(R.layout.activity_in_call)
+
+                  tvRecStatus = findViewById(R.id.tvInCallRecStatus)
+                  tvName = findViewById(R.id.tvCallerName)
+                  tvNumber = findViewById(R.id.tvCallerNumber)
+                  tvState = findViewById(R.id.tvCallState)
+                  btnTag = findViewById(R.id.btnInCallTag)
+                  layoutActive = findViewById(R.id.layoutActiveControls)
+                  layoutIncoming = findViewById(R.id.layoutIncomingButtons)
+                  btnMute = findViewById(R.id.btnMute)
+                  btnSpeaker = findViewById(R.id.btnSpeaker)
+                  btnHold = findViewById(R.id.btnHold)
+                  btnEndCall = findViewById(R.id.btnEndCall)
+
+                  findViewById<Button>(R.id.btnAnswer).setOnClickListener {
+                      AbhInCallService.currentCall?.answer(VideoProfile.STATE_AUDIO_ONLY)
+                  }
+                  findViewById<Button>(R.id.btnReject).setOnClickListener {
+                      AbhInCallService.currentCall?.reject(false, null)
+                  }
+                  btnEndCall.setOnClickListener {
+                      AbhInCallService.currentCall?.disconnect()
+                  }
+
+                  btnMute.setOnClickListener {
+                      isMuted = !isMuted
+                      AbhInCallService.instance?.setMuted(isMuted)
+                      btnMute.text = if (isMuted) "Unmute" else "Mute"
+                  }
+
+                  btnSpeaker.setOnClickListener {
+                      isSpeaker = !isSpeaker
+                      val route = if (isSpeaker) CallAudioState.ROUTE_SPEAKER else CallAudioState.ROUTE_EARPIECE
+                      @Suppress("DEPRECATION")
+                      AbhInCallService.instance?.setAudioRoute(route)
+                      btnSpeaker.text = if (isSpeaker) "Earpiece" else "Speaker"
+                  }
+
+                  btnHold.setOnClickListener {
+                      val call = AbhInCallService.currentCall ?: return@setOnClickListener
+                      isOnHold = !isOnHold
+                      if (isOnHold) call.hold() else call.unhold()
+                      btnHold.text = if (isOnHold) "Resume" else "Hold"
+                  }
+
+                  btnTag.setOnClickListener {
+                      val num = tvNumber.text.toString()
+                      val input = EditText(this).apply { hint = "Enter caller name" }
+                      AlertDialog.Builder(this)
+                          .setTitle("Tag Caller Name")
+                          .setView(input)
+                          .setPositiveButton("Save") { _, _ ->
+                              val name = input.text.toString().trim()
+                              if (name.isNotEmpty()) {
+                                  PrefsHelper.saveCallerName(this, num, name)
+                                  tvName.text = name
+                              }
+                          }
+                          .setNegativeButton("Cancel", null)
+                          .show()
+                  }
+
+                  AbhInCallService.listener = this
+                  AbhInCallService.currentCall?.let { updateUi(it) } ?: finish()
+              }
+
+              private fun updateUi(call: Call) {
+                  val num = call.details?.handle?.schemeSpecificPart ?: ""
+                  val cnam = call.details?.callerDisplayName
+                  val info = CallerIdHelper.resolveLocal(this, num, cnam)
+                  tvName.text = info.displayName
+                  tvNumber.text = num.ifBlank { "Private Number" }
+                  btnTag.visibility = if (info.isSaved || num.isBlank()) View.GONE else View.VISIBLE
+
+                  if (!info.isSaved && num.isNotBlank()) {
+                      CallerIdHelper.lookupOnlineIfConfigured(this, num) { found ->
+                          runOnUiThread { tvName.text = found }
+                      }
+                  }
+
+                  val state = AbhInCallService.getCallState(call)
+                  tvRecStatus.visibility = if (CallRecorderManager.isRecording) View.VISIBLE else View.GONE
+
+                  when (state) {
+                      Call.STATE_RINGING -> {
+                          tvState.text = "Incoming Call..."
+                          layoutIncoming.visibility = View.VISIBLE
+                          layoutActive.visibility = View.GONE
+                          btnEndCall.visibility = View.GONE
+                      }
+                      Call.STATE_DIALING, Call.STATE_CONNECTING -> {
+                          tvState.text = "Dialing..."
+                          layoutIncoming.visibility = View.GONE
+                          layoutActive.visibility = View.VISIBLE
+                          btnEndCall.visibility = View.VISIBLE
+                      }
+                      Call.STATE_ACTIVE -> {
+                          layoutIncoming.visibility = View.GONE
+                          layoutActive.visibility = View.VISIBLE
+                          btnEndCall.visibility = View.VISIBLE
+                          if (activeStartTime == 0L) {
+                              activeStartTime = System.currentTimeMillis()
+                              handler.post(timerRunnable)
+                          }
+                      }
+                      Call.STATE_HOLDING -> {
+                          tvState.text = "On Hold"
+                      }
+                      Call.STATE_DISCONNECTED -> {
+                          tvState.text = "Call Ended"
+                          activeStartTime = 0L
+                          handler.removeCallbacks(timerRunnable)
+                          handler.postDelayed({ finish() }, 700)
+                      }
+                  }
+              }
+
+              override fun onCallStateChanged(call: Call) {
+                  runOnUiThread { updateUi(call) }
+              }
+
+              override fun onCallEnded() {
+                  runOnUiThread { finish() }
+              }
+
+              override fun onDestroy() {
+                  super.onDestroy()
+                  handler.removeCallbacks(timerRunnable)
+                  if (AbhInCallService.listener == this) {
+                      AbhInCallService.listener = null
+                  }
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/abh/phone/CallLogAdapter.kt
+          package com.abh.phone
+
+          import android.provider.CallLog
+          import android.view.LayoutInflater
+          import android.view.View
+          import android.view.ViewGroup
+          import android.widget.Button
+          import android.widget.ImageView
+          import android.widget.LinearLayout
+          import android.widget.TextView
+          import androidx.recyclerview.widget.RecyclerView
+          import java.text.SimpleDateFormat
+          import java.util.Date
+          import java.util.Locale
+
+          data class CallLogEntry(
+              val number: String,
+              val displayName: String,
+              val isSaved: Boolean,
+              val type: Int,
+              val dateMillis: Long,
+              val durationSec: Long
+          )
+
+          class CallLogAdapter(
+              private val onTagClick: (CallLogEntry) -> Unit
+          ) : RecyclerView.Adapter<CallLogAdapter.VH>() {
+
+              private val items = mutableListOf<CallLogEntry>()
+              private var expandedPos = -1
+              private val fmt = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault())
+
+              fun submitList(newItems: List<CallLogEntry>) {
+                  items.clear()
+                  items.addAll(newItems)
+                  expandedPos = -1
+                  notifyDataSetChanged()
+              }
+
+              fun getItemAt(pos: Int): CallLogEntry? = items.getOrNull(pos)
+
+              class VH(v: View) : RecyclerView.ViewHolder(v) {
+                  val ivType: ImageView = v.findViewById(R.id.ivCallType)
+                  val tvName: TextView = v.findViewById(R.id.tvName)
+                  val tvNumber: TextView = v.findViewById(R.id.tvNumber)
+                  val tvTime: TextView = v.findViewById(R.id.tvTime)
+                  val btnTag: TextView = v.findViewById(R.id.btnTagName)
+                  val layoutActions: LinearLayout = v.findViewById(R.id.layoutActions)
+                  val btnCall: Button = v.findViewById(R.id.btnActionCall)
+                  val btnSms: Button = v.findViewById(R.id.btnActionSms)
+                  val btnWa: Button = v.findViewById(R.id.btnActionWa)
+              }
+
+              override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+                  val v = LayoutInflater.from(parent.context)
+                      .inflate(R.layout.item_call_log, parent, false)
+                  return VH(v)
+              }
+
+              override fun onBindViewHolder(holder: VH, position: Int) {
+                  val item = items[position]
+                  holder.tvName.text = item.displayName
+                  holder.tvNumber.text = item.number.ifBlank { "Private Number" }
+                  holder.tvTime.text = fmt.format(Date(item.dateMillis))
+
+                  val iconRes = when (item.type) {
+                      CallLog.Calls.OUTGOING_TYPE -> R.drawable.ic_call_out
+                      CallLog.Calls.MISSED_TYPE, CallLog.Calls.REJECTED_TYPE -> R.drawable.ic_call_missed
+                      else -> R.drawable.ic_call_in
+                  }
+                  holder.ivType.setImageResource(iconRes)
+
+                  holder.btnTag.visibility = if (!item.isSaved && item.number.isNotBlank()) View.VISIBLE else View.GONE
+                  holder.btnTag.setOnClickListener { onTagClick(item) }
+
+                  val isExpanded = position == expandedPos
+                  holder.layoutActions.visibility = if (isExpanded) View.VISIBLE else View.GONE
+
+                  holder.itemView.setOnClickListener {
+                      val prev = expandedPos
+                      expandedPos = if (isExpanded) -1 else holder.bindingAdapterPosition
+                      if (prev != -1) notifyItemChanged(prev)
+                      if (expandedPos != -1) notifyItemChanged(expandedPos)
+                  }
+
+                  val ctx = holder.itemView.context
+                  holder.btnCall.setOnClickListener { ActionHelper.makeCall(ctx, item.number) }
+                  holder.btnSms.setOnClickListener { ActionHelper.sendSms(ctx, item.number) }
+                  holder.btnWa.setOnClickListener { ActionHelper.openWhatsApp(ctx, item.number) }
+              }
+
+              override fun getItemCount(): Int = items.size
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/abh/phone/CallLogFragment.kt
+          package com.abh.phone
+
+          import android.Manifest
+          import android.app.AlertDialog
+          import android.content.pm.PackageManager
+          import android.content.res.ColorStateList
+          import android.graphics.Canvas
+          import android.graphics.Color
+          import android.graphics.Paint
+          import android.os.Bundle
+          import android.provider.CallLog
+          import android.text.Editable
+          import android.text.TextWatcher
+          import android.view.LayoutInflater
+          import android.view.View
+          import android.view.ViewGroup
+          import android.widget.Button
+          import android.widget.EditText
+          import androidx.core.content.ContextCompat
+          import androidx.fragment.app.Fragment
+          import androidx.recyclerview.widget.ItemTouchHelper
+          import androidx.recyclerview.widget.LinearLayoutManager
+          import androidx.recyclerview.widget.RecyclerView
+          import java.util.concurrent.Executors
+
+          class CallLogFragment : Fragment() {
+
+              private lateinit var adapter: CallLogAdapter
+              private lateinit var btnAll: Button
+              private lateinit var btnIn: Button
+              private lateinit var btnOut: Button
+              private lateinit var etSearch: EditText
+
+              private var allLogs = listOf<CallLogEntry>()
+              private var currentFilter = 0
+              private val executor = Executors.newSingleThreadExecutor()
+
+              override fun onCreateView(
+                  inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
+              ): View = inflater.inflate(R.layout.fragment_call_log, container, false)
+
+              override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+                  super.onViewCreated(view, savedInstanceState)
+                  btnAll = view.findViewById(R.id.btnFilterAll)
+                  btnIn = view.findViewById(R.id.btnFilterIncoming)
+                  btnOut = view.findViewById(R.id.btnFilterOutgoing)
+                  etSearch = view.findViewById(R.id.etSearchCalls)
+                  val rv = view.findViewById<RecyclerView>(R.id.rvCallLogs)
+
+                  adapter = CallLogAdapter { entry -> showTagDialog(entry) }
+                  rv.layoutManager = LinearLayoutManager(requireContext())
+                  rv.adapter = adapter
+
+                  attachSwipeToCall(rv)
+
+                  btnAll.setOnClickListener { currentFilter = 0; updateFilterButtons(); applyFilter() }
+                  btnIn.setOnClickListener { currentFilter = 1; updateFilterButtons(); applyFilter() }
+                  btnOut.setOnClickListener { currentFilter = 2; updateFilterButtons(); applyFilter() }
+
+                  etSearch.addTextChangedListener(object : TextWatcher {
+                      override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
+                      override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) { applyFilter() }
+                      override fun afterTextChanged(s: Editable?) {}
+                  })
+
+                  updateFilterButtons()
+                  loadCallLogs()
+              }
+
+              override fun onResume() {
+                  super.onResume()
+                  loadCallLogs()
+              }
+
+              private fun attachSwipeToCall(rv: RecyclerView) {
+                  val paint = Paint().apply { color = Color.parseColor("#2E7D32") }
+                  val textPaint = Paint().apply {
+                      color = Color.WHITE
+                      textSize = 42f
+                      isAntiAlias = true
+                  }
+                  val helper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
+                      0, ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT
+                  ) {
+                      override fun onMove(
+                          r: RecyclerView, vh: RecyclerView.ViewHolder, t: RecyclerView.ViewHolder
+                      ) = false
+
+                      override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) {
+                          val pos = vh.bindingAdapterPosition
+                          val item = adapter.getItemAt(pos)
+                          adapter.notifyItemChanged(pos)
+                          if (item != null && item.number.isNotBlank()) {
+                              ActionHelper.makeCall(requireContext(), item.number)
+                          }
+                      }
+
+                      override fun onChildDraw(
+                          c: Canvas, recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder,
+                          dX: Float, dY: Float, actionState: Int, isCurrentlyActive: Boolean
+                      ) {
+                          val itemView = viewHolder.itemView
+                          if (dX > 0) {
+                              c.drawRect(
+                                  itemView.left.toFloat(), itemView.top.toFloat(),
+                                  itemView.left + dX, itemView.bottom.toFloat(), paint
+                              )
+                              c.drawText("CALL", itemView.left + 40f, itemView.top + itemView.height / 2f + 14f, textPaint)
+                          } else if (dX < 0) {
+                              c.drawRect(
+                                  itemView.right + dX, itemView.top.toFloat(),
+                                  itemView.right.toFloat(), itemView.bottom.toFloat(), paint
+                              )
+                              c.drawText("CALL", itemView.right - 140f, itemView.top + itemView.height / 2f + 14f, textPaint)
+                          }
+                          super.onChildDraw(c, recyclerView, viewHolder, dX, dY, actionState, isCurrentlyActive)
+                      }
+                  })
+                  helper.attachToRecyclerView(rv)
+              }
+
+              private fun updateFilterButtons() {
+                  val active = ContextCompat.getColor(requireContext(), R.color.abh_primary)
+                  val inactive = Color.parseColor("#78909C")
+                  btnAll.backgroundTintList = ColorStateList.valueOf(if (currentFilter == 0) active else inactive)
+                  btnIn.backgroundTintList = ColorStateList.valueOf(if (currentFilter == 1) active else inactive)
+                  btnOut.backgroundTintList = ColorStateList.valueOf(if (currentFilter == 2) active else inactive)
+              }
+
+              fun loadCallLogs() {
+                  val ctx = context ?: return
+                  if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_CALL_LOG)
+                      != PackageManager.PERMISSION_GRANTED
+                  ) return
+
+                  executor.execute {
+                      val list = mutableListOf<CallLogEntry>()
+                      try {
+                          ctx.contentResolver.query(
+                              CallLog.Calls.CONTENT_URI,
+                              arrayOf(
+                                  CallLog.Calls.NUMBER,
+                                  CallLog.Calls.CACHED_NAME,
+                                  CallLog.Calls.TYPE,
+                                  CallLog.Calls.DATE,
+                                  CallLog.Calls.DURATION
+                              ),
+                              null, null,
+                              "${CallLog.Calls.DATE} DESC"
+                          )?.use { c ->
+                              while (c.moveToNext() && list.size < 250) {
+                                  val num = c.getString(0) ?: ""
+                                  val cached = c.getString(1)
+                                  val type = c.getInt(2)
+                                  val date = c.getLong(3)
+                                  val dur = c.getLong(4)
+                                  val info = CallerIdHelper.resolveLocal(ctx, num, cached)
+                                  list.add(CallLogEntry(num, info.displayName, info.isSaved, type, date, dur))
+                              }
+                          }
+                      } catch (_: Exception) {
+                      }
+                      activity?.runOnUiThread {
+                          allLogs = list
+                          applyFilter()
+                      }
+                  }
+              }
+
+              private fun applyFilter() {
+                  val q = etSearch.text.toString().trim().lowercase()
+                  val filtered = allLogs.filter { item ->
+                      val typeMatch = when (currentFilter) {
+                          1 -> item.type == CallLog.Calls.INCOMING_TYPE ||
+                                  item.type == CallLog.Calls.MISSED_TYPE ||
+                                  item.type == CallLog.Calls.REJECTED_TYPE
+                          2 -> item.type == CallLog.Calls.OUTGOING_TYPE
+                          else -> true
+                      }
+                      val queryMatch = q.isEmpty() ||
+                              item.displayName.lowercase().contains(q) ||
+                              item.number.lowercase().contains(q)
+                      typeMatch && queryMatch
+                  }
+                  adapter.submitList(filtered)
+              }
+
+              private fun showTagDialog(entry: CallLogEntry) {
+                  val input = EditText(requireContext()).apply { hint = "Enter name for ${entry.number}" }
+                  AlertDialog.Builder(requireContext())
+                      .setTitle("Save Caller Name")
+                      .setView(input)
+                      .setPositiveButton("Save") { _, _ ->
+                          val name = input.text.toString().trim()
+                          if (name.isNotEmpty()) {
+                              PrefsHelper.saveCallerName(requireContext(), entry.number, name)
+                              loadCallLogs()
+                          }
+                      }
+                      .setNegativeButton("Cancel", null)
+                      .show()
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/abh/phone/ContactsAdapter.kt
+          package com.abh.phone
+
+          import android.view.LayoutInflater
+          import android.view.View
+          import android.view.ViewGroup
+          import android.widget.Button
+          import android.widget.LinearLayout
+          import android.widget.TextView
+          import androidx.recyclerview.widget.RecyclerView
+
+          data class ContactEntry(val name: String, val number: String)
+
+          class ContactsAdapter : RecyclerView.Adapter<ContactsAdapter.VH>() {
+
+              private val items = mutableListOf<ContactEntry>()
+              private var expandedPos = -1
+
+              fun submitList(newItems: List<ContactEntry>) {
+                  items.clear()
+                  items.addAll(newItems)
+                  expandedPos = -1
+                  notifyDataSetChanged()
+              }
+
+              fun getItemAt(pos: Int): ContactEntry? = items.getOrNull(pos)
+
+              class VH(v: View) : RecyclerView.ViewHolder(v) {
+                  val tvAvatar: TextView = v.findViewById(R.id.tvAvatar)
+                  val tvName: TextView = v.findViewById(R.id.tvContactName)
+                  val tvNumber: TextView = v.findViewById(R.id.tvContactNumber)
+                  val layoutActions: LinearLayout = v.findViewById(R.id.layoutContactActions)
+                  val btnCall: Button = v.findViewById(R.id.btnContactCall)
+                  val btnSms: Button = v.findViewById(R.id.btnContactSms)
+                  val btnWa: Button = v.findViewById(R.id.btnContactWa)
+              }
+
+              override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+                  val v = LayoutInflater.from(parent.context)
+                      .inflate(R.layout.item_contact, parent, false)
+                  return VH(v)
+              }
+
+              override fun onBindViewHolder(holder: VH, position: Int) {
+                  val item = items[position]
+                  holder.tvName.text = item.name
+                  holder.tvNumber.text = item.number
+                  holder.tvAvatar.text = item.name.firstOrNull()?.uppercase() ?: "?"
+
+                  val isExpanded = position == expandedPos
+                  holder.layoutActions.visibility = if (isExpanded) View.VISIBLE else View.GONE
+
+                  holder.itemView.setOnClickListener {
+                      val prev = expandedPos
+                      expandedPos = if (isExpanded) -1 else holder.bindingAdapterPosition
+                      if (prev != -1) notifyItemChanged(prev)
+                      if (expandedPos != -1) notifyItemChanged(expandedPos)
+                  }
+
+                  val ctx = holder.itemView.context
+                  holder.btnCall.setOnClickListener { ActionHelper.makeCall(ctx, item.number) }
+                  holder.btnSms.setOnClickListener { ActionHelper.sendSms(ctx, item.number) }
+                  holder.btnWa.setOnClickListener { ActionHelper.openWhatsApp(ctx, item.number) }
+              }
+
+              override fun getItemCount(): Int = items.size
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/abh/phone/ContactsFragment.kt
+          package com.abh.phone
+
+          import android.Manifest
+          import android.content.pm.PackageManager
+          import android.graphics.Canvas
+          import android.graphics.Color
+          import android.graphics.Paint
+          import android.os.Bundle
+          import android.provider.ContactsContract
+          import android.text.Editable
+          import android.text.TextWatcher
+          import android.view.LayoutInflater
+          import android.view.View
+          import android.view.ViewGroup
+          import android.widget.EditText
+          import androidx.core.content.ContextCompat
+          import androidx.fragment.app.Fragment
+          import androidx.recyclerview.widget.ItemTouchHelper
+          import androidx.recyclerview.widget.LinearLayoutManager
+          import androidx.recyclerview.widget.RecyclerView
+          import java.util.concurrent.Executors
+
+          class ContactsFragment : Fragment() {
+
+              private val adapter = ContactsAdapter()
+              private var allContacts = listOf<ContactEntry>()
+              private lateinit var etSearch: EditText
+              private val executor = Executors.newSingleThreadExecutor()
+
+              override fun onCreateView(
+                  inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
+              ): View = inflater.inflate(R.layout.fragment_contacts, container, false)
+
+              override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+                  super.onViewCreated(view, savedInstanceState)
+                  etSearch = view.findViewById(R.id.etSearchContacts)
+                  val rv = view.findViewById<RecyclerView>(R.id.rvContacts)
+                  rv.layoutManager = LinearLayoutManager(requireContext())
+                  rv.adapter = adapter
+
+                  attachSwipeToCall(rv)
+
+                  etSearch.addTextChangedListener(object : TextWatcher {
+                      override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
+                      override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) { applyFilter() }
+                      override fun afterTextChanged(s: Editable?) {}
+                  })
+
+                  loadContacts()
+              }
+
+              private fun attachSwipeToCall(rv: RecyclerView) {
+                  val paint = Paint().apply { color = Color.parseColor("#2E7D32") }
+                  val helper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
+                      0, ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT
+                  ) {
+                      override fun onMove(
+                          r: RecyclerView, vh: RecyclerView.ViewHolder, t: RecyclerView.ViewHolder
+                      ) = false
+
+                      override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) {
+                          val pos = vh.bindingAdapterPosition
+                          val item = adapter.getItemAt(pos)
+                          adapter.notifyItemChanged(pos)
+                          if (item != null) ActionHelper.makeCall(requireContext(), item.number)
+                      }
+
+                      override fun onChildDraw(
+                          c: Canvas, recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder,
+                          dX: Float, dY: Float, actionState: Int, isCurrentlyActive: Boolean
+                      ) {
+                          val iv = viewHolder.itemView
+                          if (dX > 0) {
+                              c.drawRect(iv.left.toFloat(), iv.top.toFloat(), iv.left + dX, iv.bottom.toFloat(), paint)
+                          } else if (dX < 0) {
+                              c.drawRect(iv.right + dX, iv.top.toFloat(), iv.right.toFloat(), iv.bottom.toFloat(), paint)
+                          }
+                          super.onChildDraw(c, recyclerView, viewHolder, dX, dY, actionState, isCurrentlyActive)
+                      }
+                  })
+                  helper.attachToRecyclerView(rv)
+              }
+
+              fun loadContacts() {
+                  val ctx = context ?: return
+                  if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_CONTACTS)
+                      != PackageManager.PERMISSION_GRANTED
+                  ) return
+
+                  executor.execute {
+                      val list = mutableListOf<ContactEntry>()
+                      val seen = HashSet<String>()
+                      try {
+                          ctx.contentResolver.query(
+                              ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                              arrayOf(
+                                  ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                                  ContactsContract.CommonDataKinds.Phone.NUMBER
+                              ),
+                              null, null,
+                              "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
+                          )?.use { c ->
+                              while (c.moveToNext()) {
+                                  val name = c.getString(0) ?: "No Name"
+                                  val num = c.getString(1)?.trim() ?: ""
+                                  val key = "$name|${num.filter { it.isDigit() }}"
+                                  if (num.isNotEmpty() && seen.add(key)) {
+                                      list.add(ContactEntry(name, num))
+                                  }
+                              }
+                          }
+                      } catch (_: Exception) {
+                      }
+                      activity?.runOnUiThread {
+                          allContacts = list
+                          applyFilter()
+                      }
+                  }
+              }
+
+              private fun applyFilter() {
+                  val q = etSearch.text.toString().trim().lowercase()
+                  adapter.submitList(
+                      if (q.isEmpty()) allContacts
+                      else allContacts.filter {
+                          it.name.lowercase().contains(q) || it.number.lowercase().contains(q)
+                      }
+                  )
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/abh/phone/SettingsFragment.kt
+          package com.abh.phone
+
+          import android.content.Intent
+          import android.media.MediaPlayer
+          import android.media.MediaRecorder
+          import android.os.Bundle
+          import android.view.LayoutInflater
+          import android.view.View
+          import android.view.ViewGroup
+          import android.widget.Button
+          import android.widget.EditText
+          import android.widget.RadioButton
+          import android.widget.RadioGroup
+          import android.widget.TextView
+          import android.widget.Toast
+          import androidx.appcompat.widget.SwitchCompat
+          import androidx.core.content.FileProvider
+          import androidx.fragment.app.Fragment
+          import androidx.recyclerview.widget.LinearLayoutManager
+          import androidx.recyclerview.widget.RecyclerView
+          import java.io.File
+          import java.text.SimpleDateFormat
+          import java.util.Date
+          import java.util.Locale
+
+          class SettingsFragment : Fragment() {
+
+              private var mediaPlayer: MediaPlayer? = null
+              private var playingPath: String? = null
+              private lateinit var recAdapter: RecordingsAdapter
+
+              override fun onCreateView(
+                  inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
+              ): View = inflater.inflate(R.layout.fragment_settings, container, false)
+
+              override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+                  super.onViewCreated(view, savedInstanceState)
+                  val ctx = requireContext()
+
+                  val swAuto = view.findViewById<SwitchCompat>(R.id.switchAutoRec)
+                  val rgMode = view.findViewById<RadioGroup>(R.id.rgRecMode)
+                  val rgSrc = view.findViewById<RadioGroup>(R.id.rgAudioSource)
+                  val etApi = view.findViewById<EditText>(R.id.etCallerApi)
+                  val btnSaveApi = view.findViewById<Button>(R.id.btnSaveApi)
+                  val rvRecs = view.findViewById<RecyclerView>(R.id.rvRecordings)
+
+                  swAuto.isChecked = PrefsHelper.isRecEnabled(ctx)
+                  swAuto.setOnCheckedChangeListener { _, checked ->
+                      PrefsHelper.setRecEnabled(ctx, checked)
+                      (activity as? MainActivity)?.refreshRecBadge()
+                  }
+
+                  when (PrefsHelper.getRecMode(ctx)) {
+                      PrefsHelper.MODE_SAVED_ONLY -> view.findViewById<RadioButton>(R.id.rbSavedOnly).isChecked = true
+                      PrefsHelper.MODE_NEW_ONLY -> view.findViewById<RadioButton>(R.id.rbNewOnly).isChecked = true
+                      else -> view.findViewById<RadioButton>(R.id.rbAllCalls).isChecked = true
+                  }
+                  rgMode.setOnCheckedChangeListener { _, checkedId ->
+                      val mode = when (checkedId) {
+                          R.id.rbSavedOnly -> PrefsHelper.MODE_SAVED_ONLY
+                          R.id.rbNewOnly -> PrefsHelper.MODE_NEW_ONLY
+                          else -> PrefsHelper.MODE_ALL
+                      }
+                      PrefsHelper.setRecMode(ctx, mode)
+                  }
+
+                  when (PrefsHelper.getAudioSource(ctx)) {
+                      MediaRecorder.AudioSource.MIC -> view.findViewById<RadioButton>(R.id.rbSrcMic).isChecked = true
+                      MediaRecorder.AudioSource.VOICE_RECOGNITION -> view.findViewById<RadioButton>(R.id.rbSrcRecog).isChecked = true
+                      else -> view.findViewById<RadioButton>(R.id.rbSrcComm).isChecked = true
+                  }
+                  rgSrc.setOnCheckedChangeListener { _, checkedId ->
+                      val src = when (checkedId) {
+                          R.id.rbSrcMic -> MediaRecorder.AudioSource.MIC
+                          R.id.rbSrcRecog -> MediaRecorder.AudioSource.VOICE_RECOGNITION
+                          else -> MediaRecorder.AudioSource.VOICE_COMMUNICATION
+                      }
+                      PrefsHelper.setAudioSource(ctx, src)
+                  }
+
+                  etApi.setText(PrefsHelper.getCallerApiUrl(ctx))
+                  btnSaveApi.setOnClickListener {
+                      PrefsHelper.setCallerApiUrl(ctx, etApi.text.toString())
+                      Toast.makeText(ctx, "Caller ID API Saved", Toast.LENGTH_SHORT).show()
+                  }
+
+                  recAdapter = RecordingsAdapter(
+                      onPlay = { file -> togglePlay(file) },
+                      onShare = { file -> shareFile(file) },
+                      onDelete = { file ->
+                          if (playingPath == file.absolutePath) stopPlayer()
+                          file.delete()
+                          loadRecordings()
+                      }
+                  )
+                  rvRecs.layoutManager = LinearLayoutManager(ctx)
+                  rvRecs.adapter = recAdapter
+                  loadRecordings()
+              }
+
+              override fun onResume() {
+                  super.onResume()
+                  loadRecordings()
+              }
+
+              private fun loadRecordings() {
+                  val files = CallRecorderManager.getRecordingsDir(requireContext())
+                      .listFiles()
+                      ?.sortedByDescending { it.lastModified() }
+                      ?: emptyList()
+                  recAdapter.submit(files, playingPath)
+              }
+
+              private fun togglePlay(file: File) {
+                  if (playingPath == file.absolutePath) {
+                      stopPlayer()
+                      loadRecordings()
+                      return
+                  }
+                  stopPlayer()
+                  try {
+                      mediaPlayer = MediaPlayer().apply {
+                          setDataSource(file.absolutePath)
+                          prepare()
+                          start()
+                          setOnCompletionListener {
+                              stopPlayer()
+                              loadRecordings()
+                          }
+                      }
+                      playingPath = file.absolutePath
+                      loadRecordings()
+                  } catch (_: Exception) {
+                      Toast.makeText(requireContext(), "Cannot play file", Toast.LENGTH_SHORT).show()
+                  }
+              }
+
+              private fun shareFile(file: File) {
+                  try {
+                      val uri = FileProvider.getUriForFile(
+                          requireContext(),
+                          "com.abh.phone.fileprovider",
+                          file
+                      )
+                      val intent = Intent(Intent.ACTION_SEND).apply {
+                          type = "audio/*"
+                          putExtra(Intent.EXTRA_STREAM, uri)
+                          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                      }
+                      startActivity(Intent.createChooser(intent, "Share Call Recording"))
+                  } catch (_: Exception) {
+                  }
+              }
+
+              private fun stopPlayer() {
+                  try {
+                      mediaPlayer?.stop()
+                      mediaPlayer?.release()
+                  } catch (_: Exception) {
+                  }
+                  mediaPlayer = null
+                  playingPath = null
+              }
+
+              override fun onDestroyView() {
+                  super.onDestroyView()
+                  stopPlayer()
+              }
+
+              private class RecordingsAdapter(
+                  val onPlay: (File) -> Unit,
+                  val onShare: (File) -> Unit,
+                  val onDelete: (File) -> Unit
+              ) : RecyclerView.Adapter<RecordingsAdapter.VH>() {
+
+                  private val files = mutableListOf<File>()
+                  private var activePath: String? = null
+                  private val fmt = SimpleDateFormat("dd MMM hh:mm a", Locale.getDefault())
+
+                  fun submit(list: List<File>, playing: String?) {
+                      files.clear()
+                      files.addAll(list)
+                      activePath = playing
+                      notifyDataSetChanged()
+                  }
+
+                  class VH(v: View) : RecyclerView.ViewHolder(v) {
+                      val tvName: TextView = v.findViewById(R.id.tvRecName)
+                      val tvInfo: TextView = v.findViewById(R.id.tvRecInfo)
+                      val btnPlay: Button = v.findViewById(R.id.btnRecPlay)
+                      val btnShare: Button = v.findViewById(R.id.btnRecShare)
+                      val btnDel: Button = v.findViewById(R.id.btnRecDelete)
+                  }
+
+                  override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+                      val v = LayoutInflater.from(parent.context)
+                          .inflate(R.layout.item_recording, parent, false)
+                      return VH(v)
+                  }
+
+                  override fun onBindViewHolder(h: VH, pos: Int) {
+                      val f = files[pos]
+                      h.tvName.text = f.name
+                      h.tvInfo.text = "${f.length() / 1024} KB • ${fmt.format(Date(f.lastModified()))}"
+                      h.btnPlay.text = if (f.absolutePath == activePath) "Stop" else "Play"
+                      h.btnPlay.setOnClickListener { onPlay(f) }
+                      h.btnShare.setOnClickListener { onShare(f) }
+                      h.btnDel.setOnClickListener { onDelete(f) }
+                  }
+
+                  override fun getItemCount(): Int = files.size
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/abh/phone/MainActivity.kt
+          package com.abh.phone
+
+          import android.Manifest
+          import android.app.role.RoleManager
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.os.Build
+          import android.os.Bundle
+          import android.telecom.TelecomManager
+          import android.view.View
+          import android.widget.Button
+          import android.widget.EditText
+          import android.widget.LinearLayout
+          import android.widget.TextView
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.appcompat.app.AppCompatActivity
+          import androidx.core.content.ContextCompat
+          import androidx.fragment.app.Fragment
+          import com.google.android.material.bottomnavigation.BottomNavigationView
+          import com.google.android.material.bottomsheet.BottomSheetDialog
+          import com.google.android.material.floatingactionbutton.FloatingActionButton
+
+          class MainActivity : AppCompatActivity() {
+
+              private lateinit var defaultOverlay: LinearLayout
+              private lateinit var tvRecBadge: TextView
+
+              private val roleLauncher = registerForActivityResult(
+                  ActivityResultContracts.StartActivityForResult()
+              ) {
+                  checkDefaultDialerState()
+              }
+
+              private val permLauncher = registerForActivityResult(
+                  ActivityResultContracts.RequestMultiplePermissions()
+              ) {
+                  val current = supportFragmentManager.findFragmentById(R.id.fragmentContainer)
+                  if (current is CallLogFragment) current.loadCallLogs()
+                  if (current is ContactsFragment) current.loadContacts()
+              }
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  setContentView(R.layout.activity_main)
+
+                  defaultOverlay = findViewById(R.id.defaultDialerOverlay)
+                  tvRecBadge = findViewById(R.id.tvRecBadge)
+                  val bottomNav = findViewById<BottomNavigationView>(R.id.bottomNav)
+                  val fabDialpad = findViewById<FloatingActionButton>(R.id.fabDialpad)
+
+                  findViewById<Button>(R.id.btnSetDefault).setOnClickListener {
+                      requestDefaultDialer()
+                  }
+
+                  if (savedInstanceState == null) {
+                      showFragment(CallLogFragment())
+                  }
+
+                  bottomNav.setOnItemSelectedListener { item ->
+                      when (item.itemId) {
+                          R.id.nav_recents -> showFragment(CallLogFragment())
+                          R.id.nav_contacts -> showFragment(ContactsFragment())
+                          R.id.nav_settings -> showFragment(SettingsFragment())
+                      }
+                      true
+                  }
+
+                  fabDialpad.setOnClickListener { showDialpadDialog("") }
+
+                  refreshRecBadge()
+                  checkDefaultDialerState()
+                  handleDialIntent(intent)
+              }
+
+              override fun onResume() {
+                  super.onResume()
+                  checkDefaultDialerState()
+                  refreshRecBadge()
+              }
+
+              override fun onNewIntent(intent: Intent) {
+                  super.onNewIntent(intent)
+                  handleDialIntent(intent)
+              }
+
+              fun refreshRecBadge() {
+                  tvRecBadge.visibility = if (PrefsHelper.isRecEnabled(this)) View.VISIBLE else View.GONE
+              }
+
+              private fun showFragment(fragment: Fragment) {
+                  supportFragmentManager.beginTransaction()
+                      .replace(R.id.fragmentContainer, fragment)
+                      .commit()
+              }
+
+              private fun isDefaultDialer(): Boolean {
+                  return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                      getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_DIALER)
+                  } else {
+                      getSystemService(TelecomManager::class.java).defaultDialerPackage == packageName
+                  }
+              }
+
+              private fun checkDefaultDialerState() {
+                  if (isDefaultDialer()) {
+                      defaultOverlay.visibility = View.GONE
+                      requestNeededPermissions()
+                  } else {
+                      defaultOverlay.visibility = View.VISIBLE
+                  }
+              }
+
+              private fun requestDefaultDialer() {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                      val rm = getSystemService(RoleManager::class.java)
+                      if (!rm.isRoleHeld(RoleManager.ROLE_DIALER)) {
+                          roleLauncher.launch(rm.createRequestRoleIntent(RoleManager.ROLE_DIALER))
+                      }
+                  } else {
+                      val intent = Intent(TelecomManager.ACTION_CHANGE_DEFAULT_DIALER).apply {
+                          putExtra(TelecomManager.EXTRA_CHANGE_DEFAULT_DIALER_PACKAGE_NAME, packageName)
+                      }
+                      roleLauncher.launch(intent)
+                  }
+              }
+
+              private fun requestNeededPermissions() {
+                  val needed = mutableListOf(
+                      Manifest.permission.READ_CALL_LOG,
+                      Manifest.permission.WRITE_CALL_LOG,
+                      Manifest.permission.READ_CONTACTS,
+                      Manifest.permission.CALL_PHONE,
+                      Manifest.permission.READ_PHONE_STATE,
+                      Manifest.permission.RECORD_AUDIO
+                  )
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                      needed.add(Manifest.permission.POST_NOTIFICATIONS)
+                  }
+                  val missing = needed.filter {
+                      ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+                  }
+                  if (missing.isNotEmpty()) {
+                      permLauncher.launch(missing.toTypedArray())
+                  }
+              }
+
+              private fun handleDialIntent(intent: Intent?) {
+                  val data = intent?.data ?: return
+                  if (data.scheme == "tel") {
+                      showDialpadDialog(data.schemeSpecificPart ?: "")
+                  }
+              }
+
+              private fun showDialpadDialog(prefill: String) {
+                  val dialog = BottomSheetDialog(this)
+                  val v = layoutInflater.inflate(R.layout.dialog_dialpad, null)
+                  dialog.setContentView(v)
+
+                  val et = v.findViewById<EditText>(R.id.etDialNumber)
+                  et.setText(prefill)
+                  et.setSelection(et.text.length)
+
+                  val ids = listOf(
+                      R.id.d0 to "0", R.id.d1 to "1", R.id.d2 to "2", R.id.d3 to "3",
+                      R.id.d4 to "4", R.id.d5 to "5", R.id.d6 to "6", R.id.d7 to "7",
+                      R.id.d8 to "8", R.id.d9 to "9", R.id.dStar to "*", R.id.dHash to "#"
+                  )
+                  for ((id, ch) in ids) {
+                      v.findViewById<Button>(id).setOnClickListener { et.append(ch) }
+                  }
+
+                  v.findViewById<Button>(R.id.btnDialBackspace).setOnClickListener {
+                      val txt = et.text.toString()
+                      if (txt.isNotEmpty()) et.setText(txt.dropLast(1))
+                      et.setSelection(et.text.length)
+                  }
+
+                  v.findViewById<Button>(R.id.btnDialCall).setOnClickListener {
+                      val num = et.text.toString().trim()
+                      if (num.isNotEmpty()) {
+                          dialog.dismiss()
+                          ActionHelper.makeCall(this, num)
+                      }
+                  }
+
+                  dialog.show()
+              }
+          }
+          EOF
+
+      - name: Setup Signing Keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > app/abh-release.jks
+            echo "CREATED_NEW_KEYSTORE=false" >> "$GITHUB_ENV"
+          else
+            keytool -genkeypair -v \
+              -keystore app/abh-release.jks \
+              -storetype JKS \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -alias abhkey \
+              -storepass abhphone123 \
+              -keypass abhphone123 \
+              -dname "CN=ABH Phone, OU=Mobile, O=ABH, L=Chennai, ST=TN, C=IN"
+            mkdir -p keystore-backup
+            base64 -w 0 app/abh-release.jks > keystore-backup/KEYSTORE_BASE64.txt
+            echo "CREATED_NEW_KEYSTORE=true" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build Signed Release APK
+        run: gradle assembleRelease -PversionCode=${{ github.run_number }} --no-daemon
+
+      - name: Rename APK
+        run: cp app/build/outputs/apk/release/app-release.apk ABH-Phone-v1.0.${{ github.run_number }}.apk
+
+      - name: Upload ABH Phone APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ABH-Phone-APK
+          path: ABH-Phone-v1.0.${{ github.run_number }}.apk
+
+      - name: Upload Keystore Backup (First Run Only)
+        if: env.CREATED_NEW_KEYSTORE == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: KEYSTORE-BACKUP-SAVE-THIS
+          path: keystore-backup/KEYSTORE_BASE64.txt
