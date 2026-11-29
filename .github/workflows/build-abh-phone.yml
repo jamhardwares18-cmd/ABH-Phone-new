@@ -143,6 +143,8 @@ jobs:
               <uses-permission android:name="android.permission.READ_PHONE_STATE" />
               <uses-permission android:name="android.permission.RECORD_AUDIO" />
               <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
               <uses-permission android:name="android.permission.INTERNET" />
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
               <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -218,6 +220,11 @@ jobs:
                       android:turnScreenOn="true" />
 
                   <service
+                      android:name=".CallRecordingService"
+                      android:exported="false"
+                      android:foregroundServiceType="microphone" />
+
+                  <service
                       android:name=".AbhInCallService"
                       android:exported="true"
                       android:permission="android.permission.BIND_INCALL_SERVICE">
@@ -241,6 +248,19 @@ jobs:
                       </intent-filter>
                   </service>
 
+                  <service
+                      android:name=".AbhAccessibilityService"
+                      android:exported="true"
+                      android:label="ABH Phone Call Recorder Helper"
+                      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                      <intent-filter>
+                          <action android:name="android.accessibilityservice.AccessibilityService" />
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.accessibilityservice"
+                          android:resource="@xml/abh_accessibility_config" />
+                  </service>
+
               </application>
           </manifest>
           EOF
@@ -252,9 +272,21 @@ jobs:
           </paths>
           EOF
 
+          cat << 'EOF' > app/src/main/res/xml/abh_accessibility_config.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityEventTypes="typeWindowStateChanged"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:accessibilityFlags="flagDefault"
+              android:canRetrieveWindowContent="false"
+              android:description="@string/acc_desc"
+              android:notificationTimeout="100" />
+          EOF
+
           cat << 'EOF' > app/src/main/res/values/strings.xml
           <resources>
               <string name="app_name">ABH Phone</string>
+              <string name="acc_desc">Enables ABH Phone to capture call audio using VoiceRecog/Mic on Android 10+.</string>
           </resources>
           EOF
 
@@ -833,9 +865,45 @@ jobs:
                   android:orientation="vertical"
                   android:padding="14dp">
 
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:background="#E3F2FD"
+                      android:orientation="vertical"
+                      android:padding="12dp">
+
+                      <TextView
+                          android:id="@+id/tvHelperStatus"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:text="Recording Helper (Accessibility): OFF"
+                          android:textColor="@color/abh_text_primary"
+                          android:textSize="14sp"
+                          android:textStyle="bold" />
+
+                      <TextView
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:layout_marginTop="4dp"
+                          android:text="VoiceRecog / Mic clear-a record aaga idha Accessibility-la ON pannunga."
+                          android:textColor="@color/abh_text_secondary"
+                          android:textSize="12sp" />
+
+                      <Button
+                          android:id="@+id/btnEnableHelper"
+                          android:layout_width="wrap_content"
+                          android:layout_height="38dp"
+                          android:layout_marginTop="8dp"
+                          android:backgroundTint="@color/abh_primary"
+                          android:text="Open Accessibility Settings"
+                          android:textColor="#FFFFFF"
+                          android:textSize="12sp" />
+                  </LinearLayout>
+
                   <TextView
                       android:layout_width="wrap_content"
                       android:layout_height="wrap_content"
+                      android:layout_marginTop="14dp"
                       android:text="Automatic Call Recording"
                       android:textColor="@color/abh_text_primary"
                       android:textSize="17sp"
@@ -845,7 +913,7 @@ jobs:
                       android:id="@+id/switchAutoRec"
                       android:layout_width="match_parent"
                       android:layout_height="wrap_content"
-                      android:layout_marginTop="8dp"
+                      android:layout_marginTop="6dp"
                       android:text="Enable Automatic Call Recording"
                       android:textSize="15sp" />
 
@@ -853,7 +921,7 @@ jobs:
                       android:id="@+id/rgRecMode"
                       android:layout_width="match_parent"
                       android:layout_height="wrap_content"
-                      android:layout_marginTop="6dp">
+                      android:layout_marginTop="4dp">
 
                       <RadioButton
                           android:id="@+id/rbAllCalls"
@@ -877,8 +945,8 @@ jobs:
                   <TextView
                       android:layout_width="wrap_content"
                       android:layout_height="wrap_content"
-                      android:layout_marginTop="12dp"
-                      android:text="Recording Audio Source (Change if voice low)"
+                      android:layout_marginTop="10dp"
+                      android:text="Audio Source (Enable Helper above &amp; try VoiceRecog)"
                       android:textColor="@color/abh_text_secondary"
                       android:textSize="13sp" />
 
@@ -886,13 +954,13 @@ jobs:
                       android:id="@+id/rgAudioSource"
                       android:layout_width="match_parent"
                       android:layout_height="wrap_content"
-                      android:orientation="horizontal">
+                      android:orientation="vertical">
 
                       <RadioButton
-                          android:id="@+id/rbSrcComm"
+                          android:id="@+id/rbSrcRecog"
                           android:layout_width="wrap_content"
                           android:layout_height="wrap_content"
-                          android:text="VoiceComm" />
+                          android:text="VoiceRecog (Recommended with Helper)" />
 
                       <RadioButton
                           android:id="@+id/rbSrcMic"
@@ -901,11 +969,28 @@ jobs:
                           android:text="Mic" />
 
                       <RadioButton
-                          android:id="@+id/rbSrcRecog"
+                          android:id="@+id/rbSrcComm"
                           android:layout_width="wrap_content"
                           android:layout_height="wrap_content"
-                          android:text="VoiceRecog" />
+                          android:text="VoiceComm" />
+
+                      <RadioButton
+                          android:id="@+id/rbSrcVoiceCall"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:text="VoiceCall (Works on some phones)" />
                   </RadioGroup>
+
+                  <TextView
+                      android:id="@+id/tvLastRecStatus"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="8dp"
+                      android:background="#EFEFEF"
+                      android:padding="8dp"
+                      android:text="Last Recording Status: Ready"
+                      android:textColor="@color/abh_text_primary"
+                      android:textSize="12sp" />
 
                   <View
                       android:layout_width="match_parent"
@@ -958,7 +1043,7 @@ jobs:
                   <androidx.recyclerview.widget.RecyclerView
                       android:id="@+id/rvRecordings"
                       android:layout_width="match_parent"
-                      android:layout_height="300dp"
+                      android:layout_height="320dp"
                       android:layout_marginTop="8dp" />
               </LinearLayout>
           </ScrollView>
@@ -976,62 +1061,67 @@ jobs:
               <LinearLayout
                   android:layout_width="match_parent"
                   android:layout_height="wrap_content"
-                  android:gravity="center_vertical"
-                  android:orientation="horizontal"
+                  android:orientation="vertical"
                   android:padding="10dp">
 
-                  <LinearLayout
-                      android:layout_width="0dp"
+                  <TextView
+                      android:id="@+id/tvRecName"
+                      android:layout_width="match_parent"
                       android:layout_height="wrap_content"
-                      android:layout_weight="1"
-                      android:orientation="vertical">
+                      android:ellipsize="middle"
+                      android:singleLine="true"
+                      android:text="Recording"
+                      android:textColor="@color/abh_text_primary"
+                      android:textSize="14sp"
+                      android:textStyle="bold" />
 
-                      <TextView
-                          android:id="@+id/tvRecName"
-                          android:layout_width="wrap_content"
-                          android:layout_height="wrap_content"
-                          android:text="Recording"
-                          android:textColor="@color/abh_text_primary"
-                          android:textSize="14sp"
-                          android:textStyle="bold" />
+                  <TextView
+                      android:id="@+id/tvRecInfo"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="2dp"
+                      android:text="Size / Date"
+                      android:textColor="@color/abh_text_secondary"
+                      android:textSize="12sp" />
 
-                      <TextView
-                          android:id="@+id/tvRecInfo"
-                          android:layout_width="wrap_content"
-                          android:layout_height="wrap_content"
-                          android:text="Size / Date"
-                          android:textColor="@color/abh_text_secondary"
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="8dp"
+                      android:orientation="horizontal">
+
+                      <Button
+                          android:id="@+id/btnRecPlay"
+                          android:layout_width="0dp"
+                          android:layout_height="36dp"
+                          android:layout_marginEnd="6dp"
+                          android:layout_weight="1"
+                          android:backgroundTint="@color/abh_primary"
+                          android:text="Play"
+                          android:textColor="#FFFFFF"
+                          android:textSize="12sp" />
+
+                      <Button
+                          android:id="@+id/btnRecShare"
+                          android:layout_width="0dp"
+                          android:layout_height="36dp"
+                          android:layout_marginEnd="6dp"
+                          android:layout_weight="1"
+                          android:backgroundTint="@color/abh_green"
+                          android:text="Share"
+                          android:textColor="#FFFFFF"
+                          android:textSize="12sp" />
+
+                      <Button
+                          android:id="@+id/btnRecDelete"
+                          android:layout_width="0dp"
+                          android:layout_height="36dp"
+                          android:layout_weight="1"
+                          android:backgroundTint="@color/abh_red"
+                          android:text="Del"
+                          android:textColor="#FFFFFF"
                           android:textSize="12sp" />
                   </LinearLayout>
-
-                  <Button
-                      android:id="@+id/btnRecPlay"
-                      android:layout_width="wrap_content"
-                      android:layout_height="36dp"
-                      android:layout_marginEnd="4dp"
-                      android:backgroundTint="@color/abh_primary"
-                      android:text="Play"
-                      android:textColor="#FFFFFF"
-                      android:textSize="11sp" />
-
-                  <Button
-                      android:id="@+id/btnRecShare"
-                      android:layout_width="wrap_content"
-                      android:layout_height="36dp"
-                      android:layout_marginEnd="4dp"
-                      android:backgroundTint="@color/abh_green"
-                      android:text="Share"
-                      android:textColor="#FFFFFF"
-                      android:textSize="11sp" />
-
-                  <Button
-                      android:id="@+id/btnRecDelete"
-                      android:layout_width="wrap_content"
-                      android:layout_height="36dp"
-                      android:backgroundTint="@color/abh_red"
-                      android:text="Del"
-                      android:textColor="#FFFFFF"
-                      android:textSize="11sp" />
               </LinearLayout>
           </com.google.android.material.card.MaterialCardView>
           EOF
@@ -1265,6 +1355,7 @@ jobs:
               private const val KEY_REC_MODE = "rec_mode"
               private const val KEY_AUDIO_SOURCE = "audio_source"
               private const val KEY_CALLER_API = "caller_api"
+              private const val KEY_LAST_REC_STATUS = "last_rec_status"
 
               const val MODE_ALL = "ALL"
               const val MODE_SAVED_ONLY = "SAVED_ONLY"
@@ -1288,7 +1379,7 @@ jobs:
               }
 
               fun getAudioSource(context: Context): Int =
-                  prefs(context).getInt(KEY_AUDIO_SOURCE, MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+                  prefs(context).getInt(KEY_AUDIO_SOURCE, MediaRecorder.AudioSource.VOICE_RECOGNITION)
 
               fun setAudioSource(context: Context, source: Int) {
                   prefs(context).edit().putInt(KEY_AUDIO_SOURCE, source).apply()
@@ -1299,6 +1390,13 @@ jobs:
 
               fun setCallerApiUrl(context: Context, url: String) {
                   prefs(context).edit().putString(KEY_CALLER_API, url.trim()).apply()
+              }
+
+              fun getLastRecStatus(context: Context): String =
+                  prefs(context).getString(KEY_LAST_REC_STATUS, "Ready") ?: "Ready"
+
+              fun setLastRecStatus(context: Context, status: String) {
+                  prefs(context).edit().putString(KEY_LAST_REC_STATUS, status).apply()
               }
 
               private fun normKey(number: String): String {
@@ -1485,6 +1583,53 @@ jobs:
           }
           EOF
 
+          cat << 'EOF' > app/src/main/java/com/abh/phone/AbhAccessibilityService.kt
+          package com.abh.phone
+
+          import android.accessibilityservice.AccessibilityService
+          import android.content.Context
+          import android.provider.Settings
+          import android.view.accessibility.AccessibilityEvent
+
+          class AbhAccessibilityService : AccessibilityService() {
+
+              companion object {
+                  @Volatile
+                  var isConnected = false
+
+                  fun isHelperEnabled(context: Context): Boolean {
+                      if (isConnected) return true
+                      return try {
+                          val enabled = Settings.Secure.getString(
+                              context.contentResolver,
+                              Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+                          ) ?: return false
+                          enabled.contains(context.packageName) &&
+                              enabled.contains("AbhAccessibilityService")
+                      } catch (_: Exception) {
+                          false
+                      }
+                  }
+              }
+
+              override fun onServiceConnected() {
+                  super.onServiceConnected()
+                  isConnected = true
+              }
+
+              override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+              }
+
+              override fun onInterrupt() {
+              }
+
+              override fun onDestroy() {
+                  super.onDestroy()
+                  isConnected = false
+              }
+          }
+          EOF
+
           cat << 'EOF' > app/src/main/java/com/abh/phone/CallRecorderManager.kt
           package com.abh.phone
 
@@ -1501,6 +1646,7 @@ jobs:
 
           object CallRecorderManager {
               private var recorder: MediaRecorder? = null
+              @Volatile
               var isRecording: Boolean = false
                   private set
               private var currentFile: File? = null
@@ -1521,17 +1667,31 @@ jobs:
                   }
               }
 
+              private fun sourceName(src: Int): String = when (src) {
+                  MediaRecorder.AudioSource.VOICE_RECOGNITION -> "VoiceRecog"
+                  MediaRecorder.AudioSource.MIC -> "Mic"
+                  MediaRecorder.AudioSource.VOICE_CALL -> "VoiceCall"
+                  else -> "VoiceComm"
+              }
+
               @Synchronized
-              fun startRecordingIfNeeded(context: Context, number: String): Boolean {
+              fun startRecordingNow(context: Context, number: String): Boolean {
                   if (isRecording) return true
-                  if (!shouldRecord(context, number)) return false
+                  if (!shouldRecord(context, number)) {
+                      PrefsHelper.setLastRecStatus(context, "Skipped by mode setting")
+                      return false
+                  }
                   if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
                       != PackageManager.PERMISSION_GRANTED
-                  ) return false
+                  ) {
+                      PrefsHelper.setLastRecStatus(context, "Error: Mic permission denied")
+                      return false
+                  }
 
                   val safeNum = number.filter { it.isDigit() || it == '+' }.ifBlank { "Unknown" }
                   val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
                   val outFile = File(getRecordingsDir(context), "ABH_${safeNum}_$stamp.m4a")
+                  val selectedSrc = PrefsHelper.getAudioSource(context)
 
                   return try {
                       val mr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -1540,7 +1700,7 @@ jobs:
                           @Suppress("DEPRECATION")
                           MediaRecorder()
                       }
-                      mr.setAudioSource(PrefsHelper.getAudioSource(context))
+                      mr.setAudioSource(selectedSrc)
                       mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
                       mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
                       mr.setAudioEncodingBitRate(128000)
@@ -1551,11 +1711,20 @@ jobs:
                       recorder = mr
                       currentFile = outFile
                       isRecording = true
+                      PrefsHelper.setLastRecStatus(
+                          context,
+                          "Recording OK (${sourceName(selectedSrc)})"
+                      )
                       true
-                  } catch (_: Exception) {
+                  } catch (e: Exception) {
                       try { outFile.delete() } catch (_: Exception) {}
                       recorder = null
                       isRecording = false
+                      val msg = e.message ?: e.javaClass.simpleName
+                      PrefsHelper.setLastRecStatus(
+                          context,
+                          "${sourceName(selectedSrc)} blocked: $msg"
+                      )
                       false
                   }
               }
@@ -1573,6 +1742,109 @@ jobs:
                       isRecording = false
                       currentFile = null
                   }
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/abh/phone/CallRecordingService.kt
+          package com.abh.phone
+
+          import android.app.NotificationChannel
+          import android.app.NotificationManager
+          import android.app.Service
+          import android.content.Context
+          import android.content.Intent
+          import android.content.pm.ServiceInfo
+          import android.os.Build
+          import android.os.Handler
+          import android.os.IBinder
+          import android.os.Looper
+          import androidx.core.app.NotificationCompat
+          import androidx.core.content.ContextCompat
+
+          class CallRecordingService : Service() {
+
+              companion object {
+                  private const val CHANNEL_ID = "abh_call_rec_channel"
+                  private const val NOTIF_ID = 1001
+                  private const val EXTRA_NUMBER = "extra_number"
+
+                  fun start(context: Context, number: String) {
+                      val intent = Intent(context, CallRecordingService::class.java).apply {
+                          putExtra(EXTRA_NUMBER, number)
+                      }
+                      try {
+                          ContextCompat.startForegroundService(context, intent)
+                      } catch (e: Exception) {
+                          PrefsHelper.setLastRecStatus(
+                              context,
+                              "Service blocked: ${e.message ?: "BG limit"}"
+                          )
+                          CallRecorderManager.startRecordingNow(context, number)
+                      }
+                  }
+
+                  fun stop(context: Context) {
+                      CallRecorderManager.stopRecording()
+                      try {
+                          context.stopService(Intent(context, CallRecordingService::class.java))
+                      } catch (_: Exception) {
+                      }
+                  }
+              }
+
+              private val handler = Handler(Looper.getMainLooper())
+              private var startRunnable: Runnable? = null
+
+              override fun onBind(intent: Intent?): IBinder? = null
+
+              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+                  val channel = NotificationChannel(
+                      CHANNEL_ID,
+                      "Call Recording",
+                      NotificationManager.IMPORTANCE_LOW
+                  )
+                  getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+
+                  val notif = NotificationCompat.Builder(this, CHANNEL_ID)
+                      .setSmallIcon(R.drawable.ic_phone)
+                      .setContentTitle("ABH Phone")
+                      .setContentText("Recording call audio...")
+                      .setOngoing(true)
+                      .build()
+
+                  try {
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                          startForeground(
+                              NOTIF_ID,
+                              notif,
+                              ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                          )
+                      } else {
+                          startForeground(NOTIF_ID, notif)
+                      }
+                  } catch (e: Exception) {
+                      PrefsHelper.setLastRecStatus(
+                          this,
+                          "FGS Mic error: ${e.message ?: "denied"}"
+                      )
+                  }
+
+                  val number = intent?.getStringExtra(EXTRA_NUMBER) ?: ""
+                  startRunnable?.let { handler.removeCallbacks(it) }
+                  val r = Runnable {
+                      CallRecorderManager.startRecordingNow(this, number)
+                  }
+                  startRunnable = r
+                  handler.postDelayed(r, 600)
+
+                  return START_NOT_STICKY
+              }
+
+              override fun onDestroy() {
+                  startRunnable?.let { handler.removeCallbacks(it) }
+                  CallRecorderManager.stopRecording()
+                  super.onDestroy()
               }
           }
           EOF
@@ -1632,9 +1904,11 @@ jobs:
                       super.onStateChanged(call, state)
                       val num = call.details?.handle?.schemeSpecificPart ?: ""
                       if (state == Call.STATE_ACTIVE) {
-                          CallRecorderManager.startRecordingIfNeeded(this@AbhInCallService, num)
+                          if (CallRecorderManager.shouldRecord(this@AbhInCallService, num)) {
+                              CallRecordingService.start(this@AbhInCallService, num)
+                          }
                       } else if (state == Call.STATE_DISCONNECTED) {
-                          CallRecorderManager.stopRecording()
+                          CallRecordingService.stop(this@AbhInCallService)
                       }
                       listener?.onCallStateChanged(call)
                   }
@@ -1652,7 +1926,9 @@ jobs:
 
                   val num = call.details?.handle?.schemeSpecificPart ?: ""
                   if (getCallState(call) == Call.STATE_ACTIVE) {
-                      CallRecorderManager.startRecordingIfNeeded(this, num)
+                      if (CallRecorderManager.shouldRecord(this, num)) {
+                          CallRecordingService.start(this, num)
+                      }
                   }
 
                   val intent = Intent(this, InCallActivity::class.java).apply {
@@ -1665,7 +1941,7 @@ jobs:
               override fun onCallRemoved(call: Call) {
                   super.onCallRemoved(call)
                   call.unregisterCallback(callback)
-                  CallRecorderManager.stopRecording()
+                  CallRecordingService.stop(this)
                   if (currentCall == call) {
                       currentCall = null
                   }
@@ -1674,7 +1950,7 @@ jobs:
 
               override fun onDestroy() {
                   super.onDestroy()
-                  CallRecorderManager.stopRecording()
+                  CallRecordingService.stop(this)
                   instance = null
               }
           }
@@ -1834,6 +2110,9 @@ jobs:
                           if (activeStartTime == 0L) {
                               activeStartTime = System.currentTimeMillis()
                               handler.post(timerRunnable)
+                          }
+                          if (!CallRecorderManager.isRecording && CallRecorderManager.shouldRecord(this, num)) {
+                              CallRecordingService.start(this, num)
                           }
                       }
                       Call.STATE_HOLDING -> {
@@ -2374,9 +2653,11 @@ jobs:
           package com.abh.phone
 
           import android.content.Intent
+          import android.graphics.Color
           import android.media.MediaPlayer
           import android.media.MediaRecorder
           import android.os.Bundle
+          import android.provider.Settings
           import android.view.LayoutInflater
           import android.view.View
           import android.view.ViewGroup
@@ -2401,6 +2682,8 @@ jobs:
               private var mediaPlayer: MediaPlayer? = null
               private var playingPath: String? = null
               private lateinit var recAdapter: RecordingsAdapter
+              private lateinit var tvHelperStatus: TextView
+              private lateinit var tvLastRecStatus: TextView
 
               override fun onCreateView(
                   inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
@@ -2409,6 +2692,18 @@ jobs:
               override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
                   super.onViewCreated(view, savedInstanceState)
                   val ctx = requireContext()
+
+                  tvHelperStatus = view.findViewById(R.id.tvHelperStatus)
+                  tvLastRecStatus = view.findViewById(R.id.tvLastRecStatus)
+                  val btnEnableHelper = view.findViewById<Button>(R.id.btnEnableHelper)
+
+                  btnEnableHelper.setOnClickListener {
+                      try {
+                          startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                      } catch (_: Exception) {
+                          Toast.makeText(ctx, "Open Settings -> Accessibility -> ABH Phone Call Recorder Helper", Toast.LENGTH_LONG).show()
+                      }
+                  }
 
                   val swAuto = view.findViewById<SwitchCompat>(R.id.switchAutoRec)
                   val rgMode = view.findViewById<RadioGroup>(R.id.rgRecMode)
@@ -2439,14 +2734,16 @@ jobs:
 
                   when (PrefsHelper.getAudioSource(ctx)) {
                       MediaRecorder.AudioSource.MIC -> view.findViewById<RadioButton>(R.id.rbSrcMic).isChecked = true
-                      MediaRecorder.AudioSource.VOICE_RECOGNITION -> view.findViewById<RadioButton>(R.id.rbSrcRecog).isChecked = true
-                      else -> view.findViewById<RadioButton>(R.id.rbSrcComm).isChecked = true
+                      MediaRecorder.AudioSource.VOICE_COMMUNICATION -> view.findViewById<RadioButton>(R.id.rbSrcComm).isChecked = true
+                      MediaRecorder.AudioSource.VOICE_CALL -> view.findViewById<RadioButton>(R.id.rbSrcVoiceCall).isChecked = true
+                      else -> view.findViewById<RadioButton>(R.id.rbSrcRecog).isChecked = true
                   }
                   rgSrc.setOnCheckedChangeListener { _, checkedId ->
                       val src = when (checkedId) {
                           R.id.rbSrcMic -> MediaRecorder.AudioSource.MIC
-                          R.id.rbSrcRecog -> MediaRecorder.AudioSource.VOICE_RECOGNITION
-                          else -> MediaRecorder.AudioSource.VOICE_COMMUNICATION
+                          R.id.rbSrcComm -> MediaRecorder.AudioSource.VOICE_COMMUNICATION
+                          R.id.rbSrcVoiceCall -> MediaRecorder.AudioSource.VOICE_CALL
+                          else -> MediaRecorder.AudioSource.VOICE_RECOGNITION
                       }
                       PrefsHelper.setAudioSource(ctx, src)
                   }
@@ -2468,12 +2765,28 @@ jobs:
                   )
                   rvRecs.layoutManager = LinearLayoutManager(ctx)
                   rvRecs.adapter = recAdapter
+                  refreshStatuses()
                   loadRecordings()
               }
 
               override fun onResume() {
                   super.onResume()
+                  refreshStatuses()
                   loadRecordings()
+              }
+
+              private fun refreshStatuses() {
+                  val ctx = context ?: return
+                  val on = AbhAccessibilityService.isHelperEnabled(ctx)
+                  tvHelperStatus.text = if (on) {
+                      "Recording Helper (Accessibility): ON ✓"
+                  } else {
+                      "Recording Helper (Accessibility): OFF (Turn ON below)"
+                  }
+                  tvHelperStatus.setTextColor(
+                      if (on) Color.parseColor("#2E7D32") else Color.parseColor("#C62828")
+                  )
+                  tvLastRecStatus.text = "Last Status: ${PrefsHelper.getLastRecStatus(ctx)}"
               }
 
               private fun loadRecordings() {
