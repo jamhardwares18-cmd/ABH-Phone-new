@@ -981,6 +981,14 @@ jobs:
                           android:text="VoiceCall (Works on some phones)" />
                   </RadioGroup>
 
+                  <androidx.appcompat.widget.SwitchCompat
+                      android:id="@+id/switchAutoSpeaker"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="8dp"
+                      android:text="Auto Speaker while recording (needed to capture other person on Android 10+)"
+                      android:textSize="13sp" />
+
                   <TextView
                       android:id="@+id/tvLastRecStatus"
                       android:layout_width="match_parent"
@@ -1385,6 +1393,13 @@ jobs:
                   prefs(context).edit().putInt(KEY_AUDIO_SOURCE, source).apply()
               }
 
+              fun isAutoSpeaker(context: Context): Boolean =
+                  prefs(context).getBoolean("auto_speaker", true)
+
+              fun setAutoSpeaker(context: Context, enabled: Boolean) {
+                  prefs(context).edit().putBoolean("auto_speaker", enabled).apply()
+              }
+
               fun getCallerApiUrl(context: Context): String =
                   prefs(context).getString(KEY_CALLER_API, "") ?: ""
 
@@ -1693,40 +1708,55 @@ jobs:
                   val outFile = File(getRecordingsDir(context), "ABH_${safeNum}_$stamp.m4a")
                   val selectedSrc = PrefsHelper.getAudioSource(context)
 
-                  return try {
-                      val mr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                          MediaRecorder(context)
-                      } else {
-                          @Suppress("DEPRECATION")
-                          MediaRecorder()
+                  // Try the selected source first, then fall back to the others automatically
+                  val sources = mutableListOf(selectedSrc)
+                  listOf(
+                      MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                      MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                      MediaRecorder.AudioSource.MIC
+                  ).forEach { if (it !in sources) sources.add(it) }
+
+                  var lastError = ""
+                  for (src in sources) {
+                      var mr: MediaRecorder? = null
+                      try {
+                          val rec: MediaRecorder
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                              rec = MediaRecorder(context)
+                          } else {
+                              @Suppress("DEPRECATION")
+                              rec = MediaRecorder()
+                          }
+                          mr = rec
+                          rec.setAudioSource(src)
+                          rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                          rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                          rec.setAudioChannels(1)
+                          rec.setAudioEncodingBitRate(96000)
+                          rec.setAudioSamplingRate(44100)
+                          rec.setOutputFile(outFile.absolutePath)
+                          rec.prepare()
+                          rec.start()
+                          recorder = rec
+                          currentFile = outFile
+                          isRecording = true
+                          val note = if (src == selectedSrc) "" else " [fallback]"
+                          PrefsHelper.setLastRecStatus(
+                              context,
+                              "Recording OK (${sourceName(src)})$note"
+                          )
+                          return true
+                      } catch (e: Exception) {
+                          lastError = "${sourceName(src)}: ${e.message ?: e.javaClass.simpleName}"
+                          try { mr?.release() } catch (_: Exception) {}
+                          try { outFile.delete() } catch (_: Exception) {}
                       }
-                      mr.setAudioSource(selectedSrc)
-                      mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-                      mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                      mr.setAudioEncodingBitRate(128000)
-                      mr.setAudioSamplingRate(44100)
-                      mr.setOutputFile(outFile.absolutePath)
-                      mr.prepare()
-                      mr.start()
-                      recorder = mr
-                      currentFile = outFile
-                      isRecording = true
-                      PrefsHelper.setLastRecStatus(
-                          context,
-                          "Recording OK (${sourceName(selectedSrc)})"
-                      )
-                      true
-                  } catch (e: Exception) {
-                      try { outFile.delete() } catch (_: Exception) {}
-                      recorder = null
-                      isRecording = false
-                      val msg = e.message ?: e.javaClass.simpleName
-                      PrefsHelper.setLastRecStatus(
-                          context,
-                          "${sourceName(selectedSrc)} blocked: $msg"
-                      )
-                      false
                   }
+
+                  recorder = null
+                  isRecording = false
+                  PrefsHelper.setLastRecStatus(context, "All sources blocked -> $lastError")
+                  return false
               }
 
               @Synchronized
@@ -1795,6 +1825,20 @@ jobs:
 
               private val handler = Handler(Looper.getMainLooper())
               private var startRunnable: Runnable? = null
+              private var attempt = 0
+
+              private fun scheduleStart(number: String, delayMs: Long) {
+                  startRunnable?.let { handler.removeCallbacks(it) }
+                  val r = Runnable {
+                      val ok = CallRecorderManager.startRecordingNow(this, number)
+                      if (!ok && attempt < 2 && CallRecorderManager.shouldRecord(this, number)) {
+                          attempt++
+                          scheduleStart(number, 1500)
+                      }
+                  }
+                  startRunnable = r
+                  handler.postDelayed(r, delayMs)
+              }
 
               override fun onBind(intent: Intent?): IBinder? = null
 
@@ -1831,12 +1875,8 @@ jobs:
                   }
 
                   val number = intent?.getStringExtra(EXTRA_NUMBER) ?: ""
-                  startRunnable?.let { handler.removeCallbacks(it) }
-                  val r = Runnable {
-                      CallRecorderManager.startRecordingNow(this, number)
-                  }
-                  startRunnable = r
-                  handler.postDelayed(r, 600)
+                  attempt = 0
+                  scheduleStart(number, 800)
 
                   return START_NOT_STICKY
               }
@@ -1875,6 +1915,8 @@ jobs:
           import android.content.Intent
           import android.os.Build
           import android.telecom.Call
+          import android.media.MediaRecorder
+          import android.telecom.CallAudioState
           import android.telecom.InCallService
 
           class AbhInCallService : InCallService() {
@@ -1899,14 +1941,35 @@ jobs:
                   }
               }
 
+              private fun maybeForceSpeaker() {
+                  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+                  if (!PrefsHelper.isAutoSpeaker(this)) return
+                  if (PrefsHelper.getAudioSource(this) == MediaRecorder.AudioSource.VOICE_CALL) return
+                  try {
+                      @Suppress("DEPRECATION")
+                      val route = callAudioState?.route
+                      if (route == CallAudioState.ROUTE_BLUETOOTH ||
+                          route == CallAudioState.ROUTE_WIRED_HEADSET
+                      ) return
+                      @Suppress("DEPRECATION")
+                      setAudioRoute(CallAudioState.ROUTE_SPEAKER)
+                  } catch (_: Exception) {
+                  }
+              }
+
+              private fun startRecIfNeeded(num: String) {
+                  if (CallRecorderManager.shouldRecord(this, num)) {
+                      maybeForceSpeaker()
+                      CallRecordingService.start(this, num)
+                  }
+              }
+
               private val callback = object : Call.Callback() {
                   override fun onStateChanged(call: Call, state: Int) {
                       super.onStateChanged(call, state)
                       val num = call.details?.handle?.schemeSpecificPart ?: ""
                       if (state == Call.STATE_ACTIVE) {
-                          if (CallRecorderManager.shouldRecord(this@AbhInCallService, num)) {
-                              CallRecordingService.start(this@AbhInCallService, num)
-                          }
+                          startRecIfNeeded(num)
                       } else if (state == Call.STATE_DISCONNECTED) {
                           CallRecordingService.stop(this@AbhInCallService)
                       }
@@ -1926,9 +1989,7 @@ jobs:
 
                   val num = call.details?.handle?.schemeSpecificPart ?: ""
                   if (getCallState(call) == Call.STATE_ACTIVE) {
-                      if (CallRecorderManager.shouldRecord(this, num)) {
-                          CallRecordingService.start(this, num)
-                      }
+                      startRecIfNeeded(num)
                   }
 
                   val intent = Intent(this, InCallActivity::class.java).apply {
@@ -2746,6 +2807,12 @@ jobs:
                           else -> MediaRecorder.AudioSource.VOICE_RECOGNITION
                       }
                       PrefsHelper.setAudioSource(ctx, src)
+                  }
+
+                  val swSpeaker = view.findViewById<SwitchCompat>(R.id.switchAutoSpeaker)
+                  swSpeaker.isChecked = PrefsHelper.isAutoSpeaker(ctx)
+                  swSpeaker.setOnCheckedChangeListener { _, checked ->
+                      PrefsHelper.setAutoSpeaker(ctx, checked)
                   }
 
                   etApi.setText(PrefsHelper.getCallerApiUrl(ctx))
