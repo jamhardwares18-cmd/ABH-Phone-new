@@ -1692,7 +1692,7 @@ jobs:
               }
 
               @Synchronized
-              fun startRecordingNow(context: Context, number: String, skipVoiceCall: Boolean = false): Boolean {
+              fun startRecordingNow(context: Context, number: String, exclude: Set<Int> = emptySet()): Boolean {
                   if (isRecording) return true
                   if (!shouldRecord(context, number)) {
                       PrefsHelper.setLastRecStatus(context, "Skipped by mode setting")
@@ -1710,18 +1710,22 @@ jobs:
                   val outFile = File(getRecordingsDir(context), "ABH_${safeNum}_$stamp.m4a")
                   val selectedSrc = PrefsHelper.getAudioSource(context)
 
-                  // Try VoiceCall first (no speaker needed; works on some phones), then fall back
+                  // Try VoiceCall first, then the other sources. Sources found silent are excluded.
                   val sources = mutableListOf<Int>()
-                  if (!skipVoiceCall) sources.add(MediaRecorder.AudioSource.VOICE_CALL)
                   listOf(
+                      MediaRecorder.AudioSource.VOICE_CALL,
                       selectedSrc,
                       MediaRecorder.AudioSource.VOICE_RECOGNITION,
                       MediaRecorder.AudioSource.VOICE_COMMUNICATION,
                       MediaRecorder.AudioSource.MIC
-                  ).forEach {
-                      if (it !in sources && !(skipVoiceCall && it == MediaRecorder.AudioSource.VOICE_CALL)) {
-                          sources.add(it)
-                      }
+                  ).forEach { if (it !in sources && it !in exclude) sources.add(it) }
+
+                  if (sources.isEmpty()) {
+                      PrefsHelper.setLastRecStatus(
+                          context,
+                          "All sources SILENT - phone is blocking call audio"
+                      )
+                      return false
                   }
 
                   var lastError = ""
@@ -1753,11 +1757,10 @@ jobs:
                               context,
                               "Recording OK (${sourceName(src)})$note"
                           )
-                          if (src == MediaRecorder.AudioSource.VOICE_CALL) {
-                              scheduleSilenceCheck(context, number, rec)
-                          } else {
+                          if (src != MediaRecorder.AudioSource.VOICE_CALL) {
                               AbhInCallService.instance?.maybeForceSpeaker()
                           }
+                          scheduleSilenceCheck(context, number, rec, src, exclude)
                           return true
                       } catch (e: Exception) {
                           lastError = "${sourceName(src)}: ${e.message ?: e.javaClass.simpleName}"
@@ -1780,19 +1783,24 @@ jobs:
                   return try { rec.maxAmplitude } catch (e: Exception) { -1 }
               }
 
-              // Some phones accept VoiceCall but record pure silence. Detect it and switch to Mic + speaker.
-              private fun scheduleSilenceCheck(context: Context, number: String, rec: MediaRecorder) {
+              // Some phones accept a source but record pure silence. Detect it and try the next source.
+              private fun scheduleSilenceCheck(
+                  context: Context, number: String, rec: MediaRecorder, src: Int, exclude: Set<Int>
+              ) {
                   val app = context.applicationContext
-                  mainHandler.postDelayed({ readAmp(rec) }, 2000)
+                  mainHandler.postDelayed({ readAmp(rec) }, 1500)
                   mainHandler.postDelayed({
                       if (readAmp(rec) == 0 && AbhInCallService.currentCall != null) {
                           val f = currentFile
                           stopRecording()
                           try { f?.delete() } catch (_: Exception) {}
-                          PrefsHelper.setLastRecStatus(app, "VoiceCall silent -> switching to Mic + speaker")
-                          startRecordingNow(app, number, true)
+                          PrefsHelper.setLastRecStatus(
+                              app,
+                              "${sourceName(src)} silent -> trying next source"
+                          )
+                          startRecordingNow(app, number, exclude + src)
                       }
-                  }, 6000)
+                  }, 4000)
               }
 
               @Synchronized
